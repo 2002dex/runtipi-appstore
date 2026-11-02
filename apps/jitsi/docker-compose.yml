@@ -217,6 +217,11 @@ services:
 
 networks:
   meet.jitsi:
+    enable_ipv6: true
+    ipam:
+      driver: default
+      config:
+        - subnet: fd00:dead:beef::/64
 
 x-runtipi:
   schema_version: 2
