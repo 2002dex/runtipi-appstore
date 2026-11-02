@@ -11,7 +11,8 @@
   "description": "Adguard is the best way to get rid of annoying ads and online tracking and protect your computer from malware. Make your web surfing fast, safe and ad-free.",
   "short_desc": "World's most advanced adblocker!",
   "author": "AdguardTeam",
-  "source": "https://github.com/AdguardTeam",
+  "source": "https://github.com/AdguardTeam/AdGuardHome",
+  "website": "https://adguard-dns.io/kb/fr/adguard-home/getting-started/",
   "requirements": {
     "ports": [53]
   },
@@ -26,6 +27,6 @@
   "supported_architectures": ["arm64", "amd64"],
   "dynamic_config": true,
   "created_at": 1691943801422,
-  "updated_at": 1780511652257,
+  "updated_at": 1787115393631,
   "min_tipi_version": "4.7.0"
 }

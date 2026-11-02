@@ -1,5 +1,4 @@
-version: "3.7"
-
+version: '3.7'
 services:
   nextcloud:
     container_name: nextcloud
@@ -65,11 +64,11 @@ services:
       runtipi.managed: true
   redis-nextcloud:
     container_name: redis-nextcloud
-    user: "1000:1000"
+    user: '1000:1000'
     image: redis:7.4.5
     restart: on-failure
     volumes:
-      - "${APP_DATA_DIR}/data/redis:/data"
+      - ${APP_DATA_DIR}/data/redis:/data
     networks:
       - tipi_main_network
     labels:

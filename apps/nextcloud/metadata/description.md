@@ -35,3 +35,52 @@ php occ user:resetpassword username
 ```
 
 ![](https://raw.githubusercontent.com/nextcloud/screenshots/master/files/Files%20Sharing.png)
+
+## Upgrade Note
+Nextcloud requires to be upgraded step-by-step, you can  only update to the next major and can't skip iterations
+
+## Tips
+- Remember to backup your data !
+- After an upgrade to a major version of Nextcloud you should check the admin panel for warnings.
+- You can **ignore** an update if you are not ready. *(but don't delay it too much)*
+- If you missed an intermediate version you can use a "user-config" to catch up.
+
+### User-Config example
+here is an example to set nextcloud to version 30:
+``` yaml
+services:
+ nextcloud:
+   image: nextcloud:30-apache
+```
+
+### Useful command
+!!! **Make sure to know what you are doing and backup your data.** !!!
+
+1. Access your Smritimegh host command line
+2. Go to your Smritimegh installation directory
+```bash
+cd smritimegh
+```
+
+#### Fix the files ownership
+```bash
+chown -R www-data:www-data app-data/migrated/nextcloud/data/nextcloud/
+```
+
+#### Edit your configuration (be careful)
+This can be necessary in some use case *(maintenance mode, add a new domain...)*
+
+```bash
+nano app-data/migrated/nextcloud/data/nextcloud/config/config.php
+```
+
+#### Manual update
+```bash
+docker exec -it  nextcloud_migrated-nextcloud-1 php occ upgrade
+```
+
+#### Interact with database (advanced users)
+
+```bash
+docker exec -it nextcloud_migrated-nextcloud-db-1 psql -d nextcloud -U nextcloud
+```
