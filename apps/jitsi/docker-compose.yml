@@ -1,6 +1,6 @@
 services:
   web:
-    image: ghcr.io/jitsi/web:stable-11248-2
+    image: ghcr.io/jitsi/web:stable-11509-2
     restart: unless-stopped
     read_only: true
     ports:
@@ -85,10 +85,10 @@ services:
 
         touch /tmp/ready &&
         exec sleep infinity
-    healthcheck:      
+    healthcheck:
       test: ["CMD", "test", "-f", "/tmp/ready"]
   prosody:
-    image: ghcr.io/jitsi/prosody:stable-11248-2
+    image: ghcr.io/jitsi/prosody:stable-11509-2
     restart: unless-stopped
     read_only: true
     tmpfs:
@@ -143,7 +143,7 @@ services:
           - xmpp.meet.jitsi
 
   jicofo:
-    image: ghcr.io/jitsi/jicofo:stable-11248-2
+    image: ghcr.io/jitsi/jicofo:stable-11509-2
     restart: unless-stopped
     read_only: true
     tmpfs:
@@ -178,7 +178,7 @@ services:
       - meet.jitsi
 
   jvb:
-    image: ghcr.io/jitsi/jvb:stable-11248-2
+    image: ghcr.io/jitsi/jvb:stable-11509-2
     restart: unless-stopped
     read_only: true
     tmpfs:

@@ -2,7 +2,7 @@ x-runtipi:
   schema_version: 2
 services:
   filebrowser-quantum:
-    image: gtstef/filebrowser:2.0-stable
+    image: ghcr.io/gtsteffaniak/filebrowser:2.1-stable
     volumes:
       - ${ROOT_FOLDER_HOST}/media:/smritimegh/media
       - ${ROOT_FOLDER_HOST}/app-data:/smritimegh/app-data

@@ -16,7 +16,7 @@ Check out [home-assistant.io](https://home-assistant.io) for a [demo](https://ho
 In the `user-config` tab, edit `docker-compose.yaml` to have this :
 ```yaml
 services:
-  homeassistant-1:
+  homeassistant:
     networks: !reset []
     network_mode: host
 ```

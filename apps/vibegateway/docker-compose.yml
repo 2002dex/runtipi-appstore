@@ -1,11 +1,12 @@
 services:
   vibegateway:
-    image: dspworks/vibegateway:1.0.5
+    image: dspworks/vibegateway:1.0.7
     container_name: vibegateway
     restart: unless-stopped
     devices:
-      - "/dev/ttyS6:/dev/ttyS6"
+      - /dev/ttyS6:/dev/ttyS6
     environment:
+      - CI_ENV=production
       - DB_HOST=mariadb
       - DB_USER=root
       - DB_PASSWORD=dspworks
@@ -16,6 +17,8 @@ services:
       - MQTT_LOCAL_PASSWORD=Vib3@dsp#A$
     depends_on:
       mariadb:
+        condition: service_healthy
+      mqtt:
         condition: service_healthy
     x-runtipi:
       is_main: true
@@ -47,12 +50,18 @@ services:
     image: eclipse-mosquitto:2
     container_name: mqtt
     ports:
-      - "1883:1883"
-      - "8883:8883"
-      - "9001:9001"
+      - 1883:1883
+      - 8883:8883
+      - 9001:9001
     volumes:
       - ${APP_DATA_DIR}/data/mosquitto/config:/mosquitto/config
       - ${APP_DATA_DIR}/data/mosquitto/data:/mosquitto/data
       - ${APP_DATA_DIR}/data/mosquitto/log:/mosquitto/log
+    healthcheck:
+      test: ["CMD-SHELL", "mosquitto_sub -h localhost -t '$$SYS/broker/version' -C 1 -W 3 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 x-runtipi:
   schema_version: 2

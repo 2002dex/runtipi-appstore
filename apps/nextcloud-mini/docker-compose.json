@@ -2,7 +2,7 @@
   "services": [
     {
       "name": "nextcloud-mini",
-      "image": "nextcloud:34-apache",
+      "image": "nextcloud:35.0.3",
       "internalPort": 80,
       "isMain": true,
       "volumes": [

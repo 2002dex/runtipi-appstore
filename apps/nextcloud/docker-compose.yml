@@ -2,7 +2,7 @@ version: '3.7'
 services:
   nextcloud:
     container_name: nextcloud
-    image: nextcloud:34-apache
+    image: nextcloud:35-apache
     restart: unless-stopped
     ports:
       - ${APP_PORT}:80
@@ -74,7 +74,7 @@ services:
     labels:
       runtipi.managed: true
   cron:
-    image: nextcloud:34-apache
+    image: nextcloud:35-apache
     restart: on-failure
     volumes:
       - ${APP_DATA_DIR}/data/nextcloud:/var/www/html
