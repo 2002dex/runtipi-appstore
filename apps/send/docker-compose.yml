@@ -1,7 +1,7 @@
 version: "3.7"
 services:
   send:
-    image: registry.gitlab.com/timvisee/send:latest
+    image: ghcr.io/tarnover/send:latest
     container_name: send
     restart: unless-stopped
     dns:
@@ -18,7 +18,7 @@ services:
       - BASE_URL=${APP_PROTOCOL:-http}://${APP_DOMAIN}
       # Redis
       - REDIS_HOST=send-redis
-      # Storage Limit
+      # Storage Limit (2 GB)
       - MAX_FILE_SIZE=2147483648
       # Storage path
       - FILE_DIR=/uploads
