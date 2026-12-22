@@ -51,9 +51,6 @@
       "dependsOn": {
         "mariadb": {
           "condition": "service_healthy"
-        },
-        "mqtt": {
-          "condition": "service_healthy"
         }
       }
     },
