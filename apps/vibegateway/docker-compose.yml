@@ -1,10 +1,11 @@
 services:
   vibegateway:
-    image: dspworks/vibegateway:1.0.8
+    image: dspworks/vibegateway:1.0.8-rf
     container_name: vibegateway
     restart: unless-stopped
     devices:
-      - /dev/ttyS6:/dev/ttyS6
+      - /dev/ttyS7:/dev/ttyS7
+      - /dev/ttyS4:/dev/ttyS4
     environment:
       - CI_ENV=production
       - DB_HOST=mariadb
@@ -57,11 +58,5 @@ services:
       - ${APP_DATA_DIR}/data/mosquitto/config:/mosquitto/config
       - ${APP_DATA_DIR}/data/mosquitto/data:/mosquitto/data
       - ${APP_DATA_DIR}/data/mosquitto/log:/mosquitto/log
-    healthcheck:
-      test: ["CMD-SHELL", "mosquitto_sub -h localhost -t '$$SYS/broker/version' -C 1 -W 3 >/dev/null 2>&1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
 x-runtipi:
   schema_version: 2
