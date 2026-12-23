@@ -1,0 +1,589 @@
+sync:
+  name: Sync gateway state
+  description: Force an immediate full poll of the VibeGateway hub.
+  fields:
+    entry_id:
+      name: Gateway entry ID or gateway_id
+      selector: {text: {}}
+
+blink_led:
+  name: Blink gateway LED
+  description: Blink the physical VibeGateway status LED.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    blink_status:
+      name: Status
+      default: "on"
+      selector: {select: {options: ["on", "off"]}}
+    blink_time:
+      name: Duration (seconds)
+      default: 5
+      selector: {number: {min: 1, max: 60, unit_of_measurement: s}}
+
+get_time:
+  name: Get gateway time
+  description: Fetch the current system time reported by the gateway.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+
+set_time:
+  name: Set gateway time
+  description: Set the gateway clock (defaults to Home Assistant local time).
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    datetime:
+      name: Date/time (YYYY-MM-DD HH:MM:SS)
+      selector: {text: {}}
+
+rename_entity:
+  name: Rename VibeGateway entity
+  description: Rename a room, device, Wi-Fi device, scene, sensor, or remote.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    entity_type:
+      name: Entity type
+      required: true
+      selector:
+        select:
+          options: ["room", "device", "wifi_device", "scene", "sensor", "remote"]
+    type_id: {name: Entity ID, required: true, selector: {text: {}}}
+    name: {name: New name, required: true, selector: {text: {}}}
+
+change_master_password:
+  name: Change master password
+  description: Reset the VibeGateway master password.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    master_password: {name: New master password, required: true, selector: {text: {type: password}}}
+    master_id: {name: Master ID (optional), selector: {text: {}}}
+    gateway_name: {name: Gateway name (optional), selector: {text: {}}}
+
+list_ota:
+  name: List OTA firmware status
+  description: Retrieve gateway and device OTA update availability (requires logged-in user row).
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+
+send_ota:
+  name: Send OTA update
+  description: Trigger OTA firmware update for a device or the gateway.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    wifi_ssid: {name: Wi-Fi SSID, required: true, selector: {text: {}}}
+    wifi_password: {name: Wi-Fi Password, required: true, selector: {text: {type: password}}}
+    device_id: {name: Device ID (optional), selector: {text: {}}}
+    gateway_id: {name: Gateway ID to upgrade (optional), selector: {text: {}}}
+
+get_rssi:
+  name: Refresh device RSSI
+  description: Fetch mesh RSSI values from the gateway and refresh sensors.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+
+create_room:
+  name: Create room
+  description: Create a new room in VibeGateway.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    room_name: {name: Room name, required: true, selector: {text: {}}}
+
+update_room:
+  name: Update room
+  description: Rename an existing VibeGateway room.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    room_id: {name: Room ID, required: true, selector: {text: {}}}
+    room_name: {name: New room name, required: true, selector: {text: {}}}
+
+delete_room:
+  name: Delete room
+  description: Delete a VibeGateway room (default Home room cannot be deleted).
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    room_id: {name: Room ID, required: true, selector: {text: {}}}
+
+set_room_state:
+  name: Set room state
+  description: Turn all devices in a room on or off.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    room_id: {name: Room ID, required: true, selector: {text: {}}}
+    room_state:
+      name: State
+      required: true
+      selector: {select: {options: ["on", "off"]}}
+
+set_room_night_mode:
+  name: Set room night mode
+  description: Enable or disable night mode for a room.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    room_id: {name: Room ID, required: true, selector: {text: {}}}
+    room_night_mode:
+      name: Night mode
+      required: true
+      selector: {select: {options: ["on", "off"]}}
+
+scan_devices:
+  name: Start RF / serial device scan
+  description: Trigger hardware discovery via seriald for the target room.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    room_id: {name: Room ID, required: true, selector: {text: {}}}
+    is_progress:
+      name: Continue existing scan
+      default: false
+      selector: {boolean: {}}
+
+poll_scanned_devices:
+  name: Poll scanned devices
+  description: Return pending rows from scanned_devices (omit room_id to poll all rooms).
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    room_id: {name: Room ID(s) comma-separated, selector: {text: {}}}
+
+cancel_device_scan:
+  name: Cancel device scan
+  description: Stop an active hardware device scan.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+
+add_device:
+  name: Add scanned device
+  description: Commit a discovered device from scanned_devices into the gateway (automatically expands switch/scene_selector to 4 channels and 20Aswitch to 2 channels when action_type=1 and action_id is omitted).
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    device_id: {name: Device ID, required: true, selector: {text: {}}}
+    device_name: {name: Friendly name or base prefix, selector: {text: {}}}
+    device_type: {name: Device type override (optional), selector: {text: {}}}
+    channel_names: {name: Per-channel names list (optional), selector: {object: {}}}
+    expand_channels:
+      name: Expand multi-channel devices (4/2/1)
+      default: true
+      selector: {boolean: {}}
+    action_type:
+      name: Action type (1=add, 2=combine, 3=config, 4=delete single)
+      default: 1
+      selector: {number: {min: 1, max: 4}}
+    action_id: {name: Action ID (optional), selector: {text: {}}}
+
+delete_scanned_device:
+  name: Delete scanned device row
+  description: Remove a candidate entry from scanned_devices.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    device_id: {name: Device ID, required: true, selector: {text: {}}}
+
+control_device:
+  name: Control device
+  description: Change state and intensity (0-50, or 255 unchanged) of a device.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    device_id: {name: Device ID, required: true, selector: {text: {}}}
+    device_state:
+      name: State
+      required: true
+      selector: {select: {options: ["on", "off", "open", "close", "stop", "mute", "unmute"]}}
+    device_intensity:
+      name: Intensity (0-50 or 255 unchanged)
+      default: 255
+      selector: {number: {min: 0, max: 255}}
+
+update_device:
+  name: Update device metadata
+  description: Full update for a VibeGateway device record.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    device_id: {name: Device ID, required: true, selector: {text: {}}}
+    room_id: {name: Room ID, required: true, selector: {text: {}}}
+    device_state:
+      name: State
+      required: true
+      selector: {select: {options: ["on", "off", "open", "close", "stop", "mute", "unmute"]}}
+    device_name: {name: Device name, selector: {text: {}}}
+    device_type: {name: Device type, selector: {text: {}}}
+    device_intensity:
+      name: Intensity
+      default: 255
+      selector: {number: {min: 0, max: 255}}
+
+freeze_device:
+  name: Freeze or unfreeze device
+  description: Lock/unlock a device against control commands.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    device_id: {name: Device ID, required: true, selector: {text: {}}}
+    frozen: {name: Frozen, required: true, selector: {boolean: {}}}
+
+transfer_devices:
+  name: Transfer devices to room
+  description: Move one or more devices into another room.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    room_id: {name: Destination room ID, required: true, selector: {text: {}}}
+    device_ids: {name: Device ID list, required: true, selector: {object: {}}}
+
+delete_device:
+  name: Delete device
+  description: Delete a paired RF/serial device from VibeGateway.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    device_id: {name: Device ID, required: true, selector: {text: {}}}
+
+set_rgbw:
+  name: Control RGBW light
+  description: Set RGBW channels (0-255), brightness (0-50), mode, and speed (1-5).
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    device_id: {name: RGBW Device ID, required: true, selector: {text: {}}}
+    rgbw_state: {name: State, selector: {select: {options: ["on", "off"]}}}
+    rgbw_mode:
+      name: Mode
+      selector: {select: {options: ["static", "breathing", "strobe", "flash", "fade", "smooth"]}}
+    red_intensity: {name: Red (0-255), selector: {number: {min: 0, max: 255}}}
+    green_intensity: {name: Green (0-255), selector: {number: {min: 0, max: 255}}}
+    blue_intensity: {name: Blue (0-255), selector: {number: {min: 0, max: 255}}}
+    white_intensity: {name: White (0-255), selector: {number: {min: 0, max: 255}}}
+    rgbw_speed: {name: Speed (1-5), selector: {number: {min: 1, max: 5}}}
+    brightness: {name: Brightness (0-50), selector: {number: {min: 0, max: 50}}}
+
+set_room_temperature:
+  name: Set room IR temperature
+  description: Send a temperature setpoint through an IR emitter.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    room_id: {name: Room ID, required: true, selector: {text: {}}}
+    device_id: {name: IR Emitter ID, required: true, selector: {text: {}}}
+    assoc_device_id: {name: Associated Device ID, required: true, selector: {text: {}}}
+    room_intensity: {name: Temperature/intensity, required: true, selector: {number: {min: 0, max: 100}}}
+
+scan_wifi_device:
+  name: Scan Wi-Fi device
+  description: Query external Wi-Fi device scan service by device_key.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    device_key: {name: Device key, required: true, selector: {text: {}}}
+
+add_wifi_device:
+  name: Add Wi-Fi device
+  description: Register a VAYU fan or Wi-Fi switch in VibeGateway.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    wifi_device_id: {name: Wi-Fi device ID / MAC, required: true, selector: {text: {}}}
+    wifi_device_name: {name: Friendly name, required: true, selector: {text: {}}}
+    wifi_device_type:
+      name: Type
+      required: true
+      selector: {select: {options: ["vayu", "switch"]}}
+    room_id: {name: Room ID, required: true, selector: {text: {}}}
+
+control_wifi_device:
+  name: Control Wi-Fi device
+  description: Control state, VAYU speed index (0-15), direction (0/1), and LED intensity (0-3).
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    wifi_device_id: {name: Wi-Fi device ID, required: true, selector: {text: {}}}
+    state: {name: State, default: "on", selector: {select: {options: ["on", "off"]}}}
+    speed: {name: Speed index (0-15), selector: {number: {min: 0, max: 15}}}
+    direction: {name: Direction (0=forward, 1=reverse), selector: {number: {min: 0, max: 1}}}
+    intensity: {name: LED intensity index (0-3), selector: {number: {min: 0, max: 3}}}
+
+freeze_wifi_device:
+  name: Freeze or unfreeze Wi-Fi device
+  description: Lock/unlock a Wi-Fi device against commands.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    wifi_device_id: {name: Wi-Fi device ID, required: true, selector: {text: {}}}
+    frozen: {name: Frozen, required: true, selector: {boolean: {}}}
+
+delete_wifi_device:
+  name: Delete Wi-Fi device
+  description: Delete a Wi-Fi device from VibeGateway.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    wifi_device_id: {name: Wi-Fi device ID, required: true, selector: {text: {}}}
+
+create_scene:
+  name: Create scene
+  description: Snapshot current room device states into a new scene.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    room_id: {name: Room ID, required: true, selector: {text: {}}}
+    scene_name: {name: Scene name, required: true, selector: {text: {}}}
+
+activate_scene:
+  name: Activate scene
+  description: Run a saved VibeGateway scene.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    scene_id: {name: Scene ID, required: true, selector: {text: {}}}
+
+update_scene:
+  name: Update scene mappings
+  description: Update devices, Wi-Fi devices, and RGBW devices included in a scene.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    scene_id: {name: Scene ID, required: true, selector: {text: {}}}
+    room_id: {name: Room ID, required: true, selector: {text: {}}}
+    scene_name: {name: Scene name (optional), selector: {text: {}}}
+    devices: {name: Device mappings list, selector: {object: {}}}
+    wifi_devices: {name: Wi-Fi device mappings list, selector: {object: {}}}
+    rgbw_devices: {name: RGBW device mappings list, selector: {object: {}}}
+
+delete_scene:
+  name: Delete scene
+  description: Delete a scene from VibeGateway.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    scene_id: {name: Scene ID, required: true, selector: {text: {}}}
+
+save_schedule:
+  name: Create or update schedule
+  description: Save a device, scene, Wi-Fi, RGBW, motion sensor, or temperature profile schedule.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    schedule_id: {name: Schedule ID (-1 to create), default: "-1", selector: {text: {}}}
+    device_id: {name: Device ID, selector: {text: {}}}
+    scene_id: {name: Scene ID, selector: {text: {}}}
+    wifi_device_id: {name: Wi-Fi device ID, selector: {text: {}}}
+    wifi_device_attributes: {name: Wi-Fi attributes dict, selector: {object: {}}}
+    rgbw_device_id: {name: RGBW device ID, selector: {text: {}}}
+    rgbw_mode: {name: RGBW mode, selector: {select: {options: ["static", "breathing", "strobe", "flash", "fade", "smooth"]}}}
+    rgbw_speed: {name: RGBW speed (1-5), selector: {number: {min: 1, max: 5}}}
+    red_intensity: {name: Red (0-255), selector: {number: {min: 0, max: 255}}}
+    green_intensity: {name: Green (0-255), selector: {number: {min: 0, max: 255}}}
+    blue_intensity: {name: Blue (0-255), selector: {number: {min: 0, max: 255}}}
+    white_intensity: {name: White (0-255), selector: {number: {min: 0, max: 255}}}
+    motion_sensor_id: {name: Motion sensor ID, selector: {text: {}}}
+    motion_sensor_armed: {name: Motion armed (0/1), selector: {number: {min: 0, max: 1}}}
+    schedule_motion_disabled: {name: Motion disabled (0/1), selector: {number: {min: 0, max: 1}}}
+    temperature_profile_id: {name: Temperature profile ID, selector: {text: {}}}
+    room_id: {name: Room ID (for temperature schedule), selector: {text: {}}}
+    start_time: {name: Start time (HH:MM:SS), required: true, selector: {text: {}}}
+    duration: {name: Duration (HH:MM:SS), default: "00:00:00", selector: {text: {}}}
+    schedule_set: {name: Enabled, default: true, selector: {boolean: {}}}
+    device_state: {name: Target device state, selector: {select: {options: ["on", "off", "open", "close", "stop", "mute", "unmute"]}}}
+    device_intensity: {name: Target intensity (0-50 or 255), default: 255, selector: {number: {min: 0, max: 255}}}
+    monday: {name: Monday, default: false, selector: {boolean: {}}}
+    tuesday: {name: Tuesday, default: false, selector: {boolean: {}}}
+    wednesday: {name: Wednesday, default: false, selector: {boolean: {}}}
+    thursday: {name: Thursday, default: false, selector: {boolean: {}}}
+    friday: {name: Friday, default: false, selector: {boolean: {}}}
+    saturday: {name: Saturday, default: false, selector: {boolean: {}}}
+    sunday: {name: Sunday, default: false, selector: {boolean: {}}}
+
+set_schedule:
+  name: Enable or disable schedule
+  description: Toggle a schedule on or off.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    schedule_id: {name: Schedule ID, required: true, selector: {text: {}}}
+    enabled: {name: Enabled, required: true, selector: {boolean: {}}}
+
+delete_schedule:
+  name: Delete schedule
+  description: Delete a schedule from VibeGateway.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    schedule_id: {name: Schedule ID, required: true, selector: {text: {}}}
+
+save_reminder:
+  name: Create or update reminder
+  description: Save a device timer/reminder (automatically sends VibeGateway's reminder_notifiy field).
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    reminder_id: {name: Reminder ID (-1 to create), default: "-1", selector: {text: {}}}
+    device_id: {name: Device ID, required: true, selector: {text: {}}}
+    reminder_duration: {name: Duration (HH:MM:SS), required: true, selector: {text: {}}}
+    reminder_notify: {name: Send notification, default: true, selector: {boolean: {}}}
+    reminder_set: {name: Enabled, default: true, selector: {boolean: {}}}
+    trigger_once: {name: Trigger once, default: false, selector: {boolean: {}}}
+    device_state: {name: Target state, default: "off", selector: {select: {options: ["on", "off", "open", "close", "stop", "mute", "unmute"]}}}
+    device_intensity: {name: Target intensity (0-50 or 255), default: 0, selector: {number: {min: 0, max: 255}}}
+
+set_reminder:
+  name: Enable or disable reminder
+  description: Toggle a reminder on or off.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    reminder_id: {name: Reminder ID, required: true, selector: {text: {}}}
+    enabled: {name: Enabled, required: true, selector: {boolean: {}}}
+
+delete_reminder:
+  name: Delete reminder
+  description: Delete a reminder from VibeGateway.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    reminder_id: {name: Reminder ID, required: true, selector: {text: {}}}
+
+switch_off_valve:
+  name: Switch off gas valve
+  description: Trigger gas sensor valve shutoff.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    device_id: {name: Gas sensor ID, required: true, selector: {text: {}}}
+
+configure_motion_sensor:
+  name: Configure motion sensor
+  description: Update motion sensor duration, retrigger, sensitivity, or armed state.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    device_id: {name: Motion sensor ID, required: true, selector: {text: {}}}
+    duration: {name: Duration, selector: {text: {}}}
+    retrigger: {name: Retrigger, selector: {boolean: {}}}
+    sensitivity: {name: Sensitivity, selector: {select: {options: ["low", "high"]}}}
+    armed: {name: Armed, selector: {boolean: {}}}
+
+set_bell:
+  name: Configure bell notification
+  description: Enable/disable bell notifications and mute expiry timestamp.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    bell_id: {name: Bell ID, required: true, selector: {text: {}}}
+    is_notification_enabled: {name: Notification enabled, required: true, selector: {boolean: {}}}
+    muted_until: {name: Muted until (YYYY-MM-DD HH:MM:SS), default: "0000-00-00 00:00:00", selector: {text: {}}}
+
+set_remote_key:
+  name: Set remote key mapping
+  description: Bind a remote key to a device.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    remote_id: {name: Remote ID, required: true, selector: {text: {}}}
+    device_id: {name: Target device ID, required: true, selector: {text: {}}}
+    remote_key: {name: Remote key, required: true, selector: {text: {}}}
+
+add_remote_key:
+  name: Add remote key (device or scene)
+  description: Bind a remote key to a device and/or scene.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    remote_id: {name: Remote ID, required: true, selector: {text: {}}}
+    remote_key: {name: Remote key, required: true, selector: {text: {}}}
+    device_id: {name: Target device ID (optional), selector: {text: {}}}
+    scene_id: {name: Target scene ID (optional), selector: {text: {}}}
+
+delete_remote:
+  name: Delete remote
+  description: Delete a remote device from VibeGateway.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    device_id: {name: Remote device ID, required: true, selector: {text: {}}}
+
+get_ir_catalog:
+  name: Browse IR code catalog
+  description: List IR device types, brands (if device_type set), or models (if brand set).
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    device_type: {name: IR device type (optional), selector: {text: {}}}
+    brand: {name: IR brand (optional), selector: {text: {}}}
+
+save_ir_emitter:
+  name: Save IR emitter mapping
+  description: Map an IR emitter to a brand/model profile and optional virtual device.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    device_id: {name: IR emitter ID, required: true, selector: {text: {}}}
+    device_type: {name: IR device type, required: true, selector: {text: {}}}
+    brand: {name: Brand, required: true, selector: {text: {}}}
+    model: {name: Model, required: true, selector: {text: {}}}
+    associated_device_id: {name: Associated device ID, selector: {text: {}}}
+    add_virtual_device: {name: Create virtual device, default: false, selector: {boolean: {}}}
+    virtual_device_name: {name: Virtual device name, selector: {text: {}}}
+
+save_ir_action:
+  name: Send/save IR action
+  description: Execute an IR command through an IR emitter.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    ir_device_id: {name: IR emitter ID, required: true, selector: {text: {}}}
+    ir_asso_device_id: {name: Associated device ID, required: true, selector: {text: {}}}
+    ir_action: {name: IR action command, required: true, selector: {text: {}}}
+
+delete_ir_emitter:
+  name: Delete IR emitter device mapping
+  description: Remove an IR profile mapping from an emitter.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    device_id: {name: IR emitter ID, required: true, selector: {text: {}}}
+    associated_device_id: {name: Associated device ID, required: true, selector: {text: {}}}
+
+save_temperature_profile:
+  name: Save temperature profile
+  description: Create (-1) or update a temperature profile.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    temperature_profile_id: {name: Profile ID (-1 to create), default: "-1", selector: {text: {}}}
+    temperature_profile_name: {name: Profile name, required: true, selector: {text: {}}}
+    profile_temperature: {name: Target temperature, required: true, selector: {number: {min: 10, max: 40, step: 0.5}}}
+    temperature_profile_fan_speed: {name: Fan speed, default: 0, selector: {number: {min: 0, max: 10}}}
+
+delete_temperature_profile:
+  name: Delete temperature profile
+  description: Delete a temperature profile.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    temperature_profile_id: {name: Profile ID, required: true, selector: {text: {}}}
+
+save_room_temperature_profile:
+  name: Assign temperature profile to room
+  description: Bind a temperature profile to a room.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    room_id: {name: Room ID, required: true, selector: {text: {}}}
+    temperature_profile_id: {name: Profile ID, required: true, selector: {text: {}}}
+
+delete_room_temperature_profile:
+  name: Remove room temperature profile
+  description: Unbind a temperature profile from a room.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    temperature_profile_id: {name: Profile ID, required: true, selector: {text: {}}}
+
+save_camera:
+  name: Save camera
+  description: Create or update a camera record in VibeGateway.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    camera_id: {name: Camera ID (empty to create), default: "", selector: {text: {}}}
+    camera_name: {name: Camera name, required: true, selector: {text: {}}}
+    camera_username: {name: Camera username, required: true, selector: {text: {}}}
+
+delete_camera:
+  name: Delete camera
+  description: Delete a camera record from VibeGateway.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    camera_id: {name: Camera ID, required: true, selector: {text: {}}}
+
+sync_camera_bell:
+  name: Sync camera with bell
+  description: Link a camera and doorbell notification settings.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    bell_id: {name: Bell ID, required: true, selector: {text: {}}}
+    camera_id: {name: Camera ID (optional), selector: {text: {}}}
+    is_notification_enabled: {name: Notification enabled, selector: {boolean: {}}}
+    muted_until: {name: Muted until (YYYY-MM-DD HH:MM:SS), selector: {text: {}}}
+
+unlink_camera:
+  name: Unlink camera from bell
+  description: Unlink a camera from a doorbell.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    bell_id: {name: Bell ID, required: true, selector: {text: {}}}
+
+save_restricted_access:
+  name: Save restricted room access password
+  description: Create (-1) or update a restricted user password scoped to specific room(s).
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    password_id: {name: Password ID (-1 to create), default: "-1", selector: {text: {}}}
+    room_id: {name: Room ID(s), required: true, selector: {text: {}}}
+    room_password: {name: Password, required: true, selector: {text: {type: password}}}
+
+delete_restricted_access:
+  name: Delete restricted access password
+  description: Delete a restricted room access password.
+  fields:
+    entry_id: {name: Gateway ID, selector: {text: {}}}
+    password_id: {name: Password ID, required: true, selector: {text: {}}}

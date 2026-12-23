@@ -1,0 +1,401 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add VibeGateway Hub",
+        "description": "Scan your Docker/local network automatically or enter the VibeGateway URL manually (default on runtipi_tipi_main_network: http://vibegateway/vibegateway/web/index.php/api).",
+        "menu_options": {
+          "scan": "Scan network for gateways",
+          "manual": "Enter gateway URL manually"
+        }
+      },
+      "scan": {
+        "title": "Scan Network for VibeGateway Hubs",
+        "description": "Probes Docker DNS hostnames (vibegateway, vibegateway.local, localhost, host.docker.internal) and optional local subnets on ports 80 and 8100.",
+        "data": {
+          "include_local_subnet": "Also scan detected local /24 subnet",
+          "extra_hosts": "Additional hostnames or IPs (comma-separated, optional)",
+          "subnets": "Custom CIDR subnets to scan (e.g. 192.168.1.0/24, optional)"
+        }
+      },
+      "select_gateway": {
+        "title": "Select Discovered VibeGateway",
+        "data": {
+          "gateway_id": "Gateway"
+        }
+      },
+      "manual": {
+        "title": "Connect to VibeGateway",
+        "description": "Enter the VibeGateway host or full REST API URL.",
+        "data": {
+          "base_url": "Base URL",
+          "verify_ssl": "Verify SSL certificate"
+        }
+      },
+      "auth": {
+        "title": "Authenticate with Gateway {gateway_id}",
+        "description": "Connecting to {url}. VibeGateway's C++ binaries require a 36-character UUID user_id (pre-filled below). Provide your Master Password to register/login this UUID as admin, or enable 'All' bypass (automatically resolves an existing 36-char UUID from the gateway users table).",
+        "data": {
+          "user_id": "User ID (36-char UUID)",
+          "master_password": "Master Password (optional for 'All' bypass)",
+          "use_admin_bypass": "Use built-in 'All' admin bypass (no login)",
+          "scan_interval": "Poll interval (seconds)"
+        }
+      },
+      "mqtt": {
+        "title": "Configure MQTT Broker",
+        "description": "Detected broker: {detected}. Enable MQTT for instant device control, scanning, and real-time bidirectional state sync (REST is used automatically as fallback).",
+        "data": {
+          "mqtt_enabled": "Enable MQTT broker control & push updates",
+          "mqtt_host": "MQTT broker host (e.g. mqtt or host IP)",
+          "mqtt_port": "MQTT broker port",
+          "mqtt_username": "Username (optional)",
+          "mqtt_password": "Password (optional)"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate with VibeGateway",
+        "description": "Credentials or permissions were rejected. Re-enter a valid 36-character UUID user_id and master password, or switch to 'All' bypass.",
+        "data": {
+          "user_id": "User ID (36-char UUID)",
+          "master_password": "Master Password",
+          "use_admin_bypass": "Use built-in 'All' admin bypass (no login)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot reach VibeGateway at that URL.",
+      "invalid_auth": "Authentication or permission rejected by VibeGateway.",
+      "invalid_user_id": "User ID must be a 36-character UUID (required by VibeGateway seriald/db_access binaries).",
+      "invalid_response": "Server responded but did not return a valid gateway_id.",
+      "mqtt_host_required": "Enter an MQTT broker host or disable MQTT.",
+      "mqtt_cannot_connect": "Cannot reach the MQTT broker at that host and port.",
+      "no_gateways_found": "No VibeGateway hubs found. Check network settings or enter the URL manually.",
+      "unknown": "Unexpected error communicating with VibeGateway."
+    },
+    "abort": {
+      "already_configured": "This VibeGateway hub is already configured.",
+      "reauth_successful": "Re-authentication succeeded."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "VibeGateway Management",
+        "menu_options": {
+          "rooms": "Manage Rooms",
+          "rf_scan_start": "Scan & Add RF / Serial Device",
+          "wifi_menu": "Scan & Add Wi-Fi Device",
+          "devices_menu": "Manage Devices (rename, freeze, move, delete)",
+          "scenes_menu": "Manage Scenes",
+          "schedules_menu": "Manage Schedules",
+          "reminders_menu": "Manage Reminders",
+          "gateway_menu": "Gateway Settings & Tools"
+        }
+      },
+      "rooms": {
+        "title": "Room Management",
+        "menu_options": {
+          "room_create": "Create room",
+          "room_rename": "Rename room",
+          "room_state": "Turn room on / off",
+          "room_night_mode": "Set room night mode",
+          "room_delete": "Delete room"
+        }
+      },
+      "room_create": {
+        "title": "Create Room",
+        "data": {
+          "room_name": "Room name"
+        }
+      },
+      "room_rename": {
+        "title": "Rename Room",
+        "data": {
+          "room_id": "Room",
+          "room_name": "New room name"
+        }
+      },
+      "room_state": {
+        "title": "Control Room Power",
+        "data": {
+          "room_id": "Room",
+          "room_state": "State"
+        }
+      },
+      "room_night_mode": {
+        "title": "Set Room Night Mode",
+        "data": {
+          "room_id": "Room",
+          "room_night_mode": "Night mode"
+        }
+      },
+      "room_delete": {
+        "title": "Delete Room",
+        "description": "The default Home room cannot be deleted.",
+        "data": {
+          "room_id": "Room"
+        }
+      },
+      "rf_scan_start": {
+        "title": "Start RF / Serial Device Scan",
+        "description": "Starts hardware pairing mode via seriald for the selected room.",
+        "data": {
+          "room_id": "Target room",
+          "wait_seconds": "Wait seconds before polling results"
+        }
+      },
+      "rf_scan_select": {
+        "title": "Scanned Devices ({count} found)",
+        "data": {
+          "action": "Action",
+          "device_id": "Discovered device",
+          "device_name": "Base name prefix (optional; name each switch in next step)"
+        }
+      },
+      "rf_scan_name": {
+        "title": "Name {device_type} Switches ({count})",
+        "description": "Scanned device ID: {scanned_id}. Enter a name for each of the {count} switch/channel(s) to add:\n{channel_list}",
+        "data": {
+          "device_name_1": "Switch / Channel 1 name",
+          "device_name_2": "Switch / Channel 2 name",
+          "device_name_3": "Switch / Channel 3 name",
+          "device_name_4": "Switch / Channel 4 name"
+        }
+      },
+      "wifi_menu": {
+        "title": "Wi-Fi Device Onboarding",
+        "menu_options": {
+          "wifi_scan": "Scan Wi-Fi device by key",
+          "wifi_add": "Add Wi-Fi device directly"
+        }
+      },
+      "wifi_scan": {
+        "title": "Scan Wi-Fi Device",
+        "data": {
+          "device_key": "Device key"
+        }
+      },
+      "wifi_add": {
+        "title": "Add Wi-Fi Device",
+        "data": {
+          "wifi_device_id": "Wi-Fi device ID / MAC",
+          "wifi_device_name": "Friendly name",
+          "wifi_device_type": "Device type",
+          "room_id": "Room"
+        }
+      },
+      "devices_menu": {
+        "title": "Device Management",
+        "menu_options": {
+          "device_rename": "Rename device",
+          "device_freeze": "Freeze / unfreeze device",
+          "device_transfer": "Move device to another room",
+          "device_delete": "Delete device"
+        }
+      },
+      "device_rename": {
+        "title": "Rename Device",
+        "data": {
+          "target": "Device",
+          "name": "New name"
+        }
+      },
+      "device_freeze": {
+        "title": "Freeze / Unfreeze Device",
+        "data": {
+          "target": "Device",
+          "frozen": "Freeze (lock against commands)"
+        }
+      },
+      "device_transfer": {
+        "title": "Move Device to Room",
+        "data": {
+          "device_id": "Device",
+          "room_id": "Destination room"
+        }
+      },
+      "device_delete": {
+        "title": "Delete Device",
+        "data": {
+          "target": "Device"
+        }
+      },
+      "scenes_menu": {
+        "title": "Scene Management",
+        "menu_options": {
+          "scene_create": "Create scene from room state",
+          "scene_activate": "Activate scene",
+          "scene_rename": "Rename scene",
+          "scene_delete": "Delete scene"
+        }
+      },
+      "scene_create": {
+        "title": "Create Scene",
+        "description": "Captures the current state of all devices in the selected room.",
+        "data": {
+          "room_id": "Room",
+          "scene_name": "Scene name"
+        }
+      },
+      "scene_activate": {
+        "title": "Activate Scene",
+        "data": {
+          "scene_id": "Scene"
+        }
+      },
+      "scene_rename": {
+        "title": "Rename Scene",
+        "data": {
+          "scene_id": "Scene",
+          "scene_name": "New scene name"
+        }
+      },
+      "scene_delete": {
+        "title": "Delete Scene",
+        "data": {
+          "scene_id": "Scene"
+        }
+      },
+      "schedules_menu": {
+        "title": "Schedule Management",
+        "menu_options": {
+          "schedule_create_device": "Create device schedule",
+          "schedule_create_scene": "Create scene schedule",
+          "schedule_toggle": "Enable / disable schedule",
+          "schedule_delete": "Delete schedule"
+        }
+      },
+      "schedule_create_device": {
+        "title": "Create Device Schedule",
+        "data": {
+          "device_id": "Device",
+          "start_time": "Start time (HH:MM:SS)",
+          "duration": "Duration (HH:MM:SS)",
+          "device_state": "Target state",
+          "device_intensity": "Intensity (0-50, or 255 unchanged)",
+          "enabled": "Enabled",
+          "monday": "Monday",
+          "tuesday": "Tuesday",
+          "wednesday": "Wednesday",
+          "thursday": "Thursday",
+          "friday": "Friday",
+          "saturday": "Saturday",
+          "sunday": "Sunday"
+        }
+      },
+      "schedule_create_scene": {
+        "title": "Create Scene Schedule",
+        "data": {
+          "scene_id": "Scene",
+          "start_time": "Start time (HH:MM:SS)",
+          "enabled": "Enabled",
+          "monday": "Monday",
+          "tuesday": "Tuesday",
+          "wednesday": "Wednesday",
+          "thursday": "Thursday",
+          "friday": "Friday",
+          "saturday": "Saturday",
+          "sunday": "Sunday"
+        }
+      },
+      "schedule_toggle": {
+        "title": "Enable / Disable Schedule",
+        "data": {
+          "schedule_id": "Schedule",
+          "enabled": "Enabled"
+        }
+      },
+      "schedule_delete": {
+        "title": "Delete Schedule",
+        "data": {
+          "schedule_id": "Schedule"
+        }
+      },
+      "reminders_menu": {
+        "title": "Reminder Management",
+        "menu_options": {
+          "reminder_create": "Create reminder",
+          "reminder_toggle": "Enable / disable reminder",
+          "reminder_delete": "Delete reminder"
+        }
+      },
+      "reminder_create": {
+        "title": "Create Device Reminder",
+        "data": {
+          "device_id": "Device",
+          "reminder_duration": "Duration (HH:MM:SS)",
+          "device_state": "Target state",
+          "device_intensity": "Intensity (0-50, or 255 unchanged)",
+          "notify": "Send notification",
+          "enabled": "Enabled",
+          "trigger_once": "Trigger once"
+        }
+      },
+      "reminder_toggle": {
+        "title": "Enable / Disable Reminder",
+        "data": {
+          "reminder_id": "Reminder",
+          "enabled": "Enabled"
+        }
+      },
+      "reminder_delete": {
+        "title": "Delete Reminder",
+        "data": {
+          "reminder_id": "Reminder"
+        }
+      },
+      "gateway_menu": {
+        "title": "Gateway Settings & Tools",
+        "menu_options": {
+          "settings": "Polling interval",
+          "mqtt_settings": "MQTT broker settings",
+          "blink_led": "Blink gateway LED",
+          "sync_time": "Sync gateway time to Home Assistant",
+          "refresh_now": "Force full refresh now"
+        }
+      },
+      "settings": {
+        "title": "Polling Settings",
+        "data": {
+          "scan_interval": "Poll interval (seconds)"
+        }
+      },
+      "mqtt_settings": {
+        "title": "MQTT Broker Settings",
+        "description": "Configure the local Mosquitto broker for MQTT-first device control and real-time state updates.",
+        "data": {
+          "mqtt_enabled": "Enable MQTT broker control & push updates",
+          "mqtt_host": "MQTT broker host",
+          "mqtt_port": "MQTT broker port",
+          "mqtt_username": "Username (optional)",
+          "mqtt_password": "Password (optional)"
+        }
+      },
+      "blink_led": {
+        "title": "Blink Gateway LED",
+        "data": {
+          "blink_status": "LED status",
+          "blink_time": "Duration (seconds)"
+        }
+      }
+    },
+    "error": {
+      "api_error": "VibeGateway returned an error. Check Home Assistant logs for details.",
+      "mqtt_host_required": "Enter an MQTT broker host or disable MQTT.",
+      "mqtt_cannot_connect": "Cannot reach the MQTT broker at that host and port.",
+      "no_scanned_devices": "No scanned device selected."
+    },
+    "abort": {
+      "api_error": "VibeGateway returned an error.",
+      "no_rooms": "No eligible rooms exist on the gateway.",
+      "no_devices": "No devices exist on the gateway.",
+      "no_scenes": "No scenes exist on the gateway.",
+      "no_schedules": "No schedules exist on the gateway.",
+      "no_reminders": "No reminders exist on the gateway.",
+      "scan_cancelled": "Device scan cancelled.",
+      "time_synced": "Gateway clock synced to Home Assistant.",
+      "refreshed": "Gateway state refreshed."
+    }
+  }
+}
