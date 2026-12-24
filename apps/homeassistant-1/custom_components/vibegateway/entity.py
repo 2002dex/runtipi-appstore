@@ -28,16 +28,24 @@ def hub_device_info(coordinator: VibeGatewayCoordinator) -> DeviceInfo:
     )
 
 
+def hub_via_device_kwargs(coordinator: VibeGatewayCoordinator) -> dict[str, Any]:
+    """Return via_device_id (HA 2026.8+) or legacy via_device kwarg for DeviceInfo."""
+    if "via_device_id" in getattr(DeviceInfo, "__annotations__", {}):
+        hub_id = coordinator.get_hub_device_id()
+        return {"via_device_id": hub_id} if hub_id else {}
+    return {"via_device": (DOMAIN, coordinator.gateway_id)}
+
+
 def room_device_info(
     coordinator: VibeGatewayCoordinator, room_id: str, room_name: str
 ) -> DeviceInfo:
     """Return DeviceInfo for a VibeGateway room."""
     return DeviceInfo(
         identifiers={(DOMAIN, f"room_{room_id}")},
-        via_device=(DOMAIN, coordinator.gateway_id),
         name=room_name or f"Room {room_id[-6:]}",
         manufacturer=MANUFACTURER,
         model="Room",
+        **hub_via_device_kwargs(coordinator),
     )
 
 
@@ -62,12 +70,12 @@ def device_device_info(
 
     return DeviceInfo(
         identifiers={(DOMAIN, f"dev_{device_id}")},
-        via_device=(DOMAIN, coordinator.gateway_id),
         name=device_data.get("device_name") or f"Vibe {dev_type} {device_id[-4:]}",
         manufacturer=MANUFACTURER,
         model=f"Vibe {dev_type}",
         sw_version=sw_version,
         suggested_area=room_name or None,
+        **hub_via_device_kwargs(coordinator),
     )
 
 
@@ -89,13 +97,13 @@ def wifi_device_info(
 
     return DeviceInfo(
         identifiers={(DOMAIN, f"wifi_{wifi_device_id}")},
-        via_device=(DOMAIN, coordinator.gateway_id),
         name=device_data.get("wifi_device_name")
         or f"Vibe Wi-Fi {wifi_type} {wifi_device_id[-4:]}",
         manufacturer=MANUFACTURER,
         model=f"Vibe Wi-Fi ({wifi_type})",
         sw_version=sw_version,
         suggested_area=room_name or None,
+        **hub_via_device_kwargs(coordinator),
     )
 
 

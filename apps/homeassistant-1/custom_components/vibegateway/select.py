@@ -10,7 +10,14 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import VibeGatewayConfigEntry
-from .const import MOTION_SENSITIVITIES, RGBW_DEVICE_TYPES, RGBW_MODES, RGBW_SPEEDS
+from .const import (
+    MOTION_SENSITIVITIES,
+    RGBW_DEVICE_TYPES,
+    RGBW_MODES,
+    RGBW_SPEEDS,
+    SCENE_SELECTOR_BUTTONS,
+    SCENE_SELECTOR_TYPES,
+)
 from .coordinator import VibeGatewayCoordinator
 from .entity import VibeGatewayEntity, device_device_info
 
@@ -53,6 +60,17 @@ async def async_setup_entry(
                     if uid not in added:
                         added.add(uid)
                         new_entities.append(cls(coordinator, dev_id))
+
+        for dev_id, sensor in data.get("sensors", {}).items():
+            if str(sensor.get("device_type", "")).strip() in SCENE_SELECTOR_TYPES:
+                for btn in SCENE_SELECTOR_BUTTONS:
+                    uid = f"sc_sel_{dev_id}_{btn['key']}"
+                    current.add(uid)
+                    if uid not in added:
+                        added.add(uid)
+                        new_entities.append(
+                            VibeGatewaySceneSelectorSelect(coordinator, dev_id, btn)
+                        )
 
         added.intersection_update(current)
         if new_entities:
@@ -176,5 +194,112 @@ class VibeGatewayRgbwSpeedSelect(VibeGatewayEntity, SelectEntity):
     async def async_select_option(self, option: str) -> None:
         await self.coordinator.client.async_set_rgbw(
             self._device_id, rgbw_speed=int(option)
+        )
+        await self.coordinator.async_request_refresh()
+
+
+def _build_scene_option_maps(
+    coordinator: VibeGatewayCoordinator,
+) -> tuple[list[str], dict[str, str], dict[str, str]]:
+    """Return (options, label_to_scene_id, scene_id_to_label) with unique labels."""
+    scenes = (coordinator.data or {}).get("scenes", {})
+    raw_labels: list[tuple[str, str]] = []
+    counts: dict[str, int] = {}
+
+    for sid, sc in sorted(
+        scenes.items(),
+        key=lambda item: (
+            str(item[1].get("scene_name", "")).lower(),
+            str(item[0]),
+        ),
+    ):
+        name = str(sc.get("scene_name") or f"Scene {sid[-6:]}").strip()
+        room = coordinator.get_room_name(sc.get("room_id"))
+        base = f"{name} ({room})" if room else name
+        raw_labels.append((sid, base))
+        counts[base] = counts.get(base, 0) + 1
+
+    options: list[str] = ["None"]
+    label_to_id: dict[str, str] = {}
+    id_to_label: dict[str, str] = {}
+    for sid, base in raw_labels:
+        label = f"{base} [{sid[-4:]}]" if counts[base] > 1 else base
+        options.append(label)
+        label_to_id[label] = sid
+        id_to_label[sid] = label
+
+    return options, label_to_id, id_to_label
+
+
+class VibeGatewaySceneSelectorSelect(VibeGatewayEntity, SelectEntity):
+    """Assigns a VibeGateway scene to one of the 4 colored scene_selector buttons."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(
+        self,
+        coordinator: VibeGatewayCoordinator,
+        device_id: str,
+        button_meta: dict[str, str],
+    ) -> None:
+        super().__init__(coordinator)
+        self._device_id = device_id
+        self._remote_key = button_meta["key"]
+        self._button_label = button_meta["label"]
+        self._button_color = button_meta["color"]
+        self._attr_name = (
+            f"{button_meta['emoji']} {button_meta['label']} "
+            f"({button_meta['color']}) Scene"
+        )
+        self._attr_icon = button_meta["icon"]
+        self._attr_unique_id = f"{self._gateway_id}_sensors_{device_id}_{self._remote_key}"
+
+    @property
+    def _sensor(self) -> dict[str, Any]:
+        return self._data.get("sensors", {}).get(self._device_id, {})
+
+    @property
+    def device_info(self):
+        return device_device_info(
+            self.coordinator,
+            self._device_id,
+            self._sensor,
+            fallback_model="scene_selector",
+        )
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._device_id in self._data.get("sensors", {})
+
+    @property
+    def options(self) -> list[str]:
+        opts, _, _ = _build_scene_option_maps(self.coordinator)
+        return opts
+
+    @property
+    def current_option(self) -> str:
+        sid = self.coordinator.get_remote_scene_id(self._device_id, self._remote_key)
+        if not sid:
+            return "None"
+        _, _, id_to_label = _build_scene_option_maps(self.coordinator)
+        return id_to_label.get(sid, "None")
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        sid = self.coordinator.get_remote_scene_id(self._device_id, self._remote_key)
+        return {
+            "device_id": self._device_id,
+            "remote_key": self._remote_key,
+            "button_label": self._button_label,
+            "button_color": self._button_color.lower(),
+            "scene_id": sid,
+            "scene_name": self.coordinator.get_scene_label(sid) if sid else None,
+        }
+
+    async def async_select_option(self, option: str) -> None:
+        _, label_to_id, _ = _build_scene_option_maps(self.coordinator)
+        scene_id = None if option == "None" else label_to_id.get(option)
+        await self.coordinator.async_set_scene_selector_key(
+            self._device_id, self._remote_key, scene_id
         )
         await self.coordinator.async_request_refresh()

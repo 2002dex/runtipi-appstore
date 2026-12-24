@@ -4,7 +4,7 @@
   "services": [
     {
       "name": "homeassistant",
-      "image": "ghcr.io/home-assistant/home-assistant:2026.12.2",
+      "image": "ghcr.io/home-assistant/home-assistant:2026.12.3",
       "internalPort": 8123,
       "isMain": true,
       "volumes": [
@@ -20,6 +20,11 @@
         {
           "hostPath": "/run/dbus",
           "containerPath": "/run/dbus"
+        },
+        {
+          "hostPath": "${ROOT_FOLDER_DIR}/apps/${APP_STORE_ID}/homeassistant-1/custom_components/vibegateway",
+          "containerPath": "/config/custom_components/vibegateway",
+          "readOnly": true
         }
       ],
       "environment": [

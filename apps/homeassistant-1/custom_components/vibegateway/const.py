@@ -126,9 +126,58 @@ MOTION_SENSOR_TYPES: frozenset[str] = frozenset({"motion_sensor"})
 GAS_SENSOR_TYPES: frozenset[str] = frozenset({"gas_sensor"})
 IR_EMITTER_TYPES: frozenset[str] = frozenset({"ir_emitter"})
 BELL_SENSOR_TYPES: frozenset[str] = frozenset({"bell"})
+SCENE_SELECTOR_TYPES: frozenset[str] = frozenset({"scene_selector"})
+REMOTE_TYPES: frozenset[str] = frozenset({"remote", "scene_selector"})
+
+REMOTE_DEVICE_NONE = "none"
+HOME_ROOM_SUFFIX = "-000000000000000"
+
+
+def is_home_room_id(room_id: str | None, gateway_id: str) -> bool:
+    """Return True if room_id is VibeGateway's master Home room spanning all rooms."""
+    if not room_id or not gateway_id:
+        return False
+    rid = str(room_id).strip()
+    return rid == f"{gateway_id}{HOME_ROOM_SUFFIX}" or rid.startswith(f"{gateway_id}-")
+
+
+# Physical 4-button scene selector mapping from common/packet.h (SceneKey 0x0..0x3)
+# and seriald/sceneselector.cpp (remote_key values in remote_scene_mapping).
+SCENE_SELECTOR_BUTTONS: tuple[dict[str, str], ...] = (
+    {
+        "key": "scene_a",
+        "label": "A",
+        "color": "Red",
+        "emoji": "🔴",
+        "icon": "mdi:alpha-a-circle",
+    },
+    {
+        "key": "scene_b",
+        "label": "B",
+        "color": "Blue",
+        "emoji": "🔵",
+        "icon": "mdi:alpha-b-circle",
+    },
+    {
+        "key": "scene_c",
+        "label": "C",
+        "color": "Green",
+        "emoji": "🟢",
+        "icon": "mdi:alpha-c-circle",
+    },
+    {
+        "key": "scene_d",
+        "label": "D",
+        "color": "Yellow",
+        "emoji": "🟡",
+        "icon": "mdi:alpha-d-circle",
+    },
+)
 
 # Channel counts per device_type during scan/add (see docs/device_type.md).
-# Any device_type not listed here defaults to DEFAULT_DEVICE_CHANNEL_COUNT (1).
+# Note: scene_selector is stored as ONE row in `sensors` (...00ff) matching
+# seriald's ButtonIDInvalid lookup; its 4 colored buttons are remote_scene_mapping
+# keys (scene_a..scene_d). Any device_type not listed defaults to 1.
 DEVICE_ID_TOTAL_LEN = 20
 DEVICE_ID_SUFFIX_LEN = 4
 DEFAULT_DEVICE_CHANNEL_COUNT = 1
@@ -136,7 +185,6 @@ DEVICE_TYPE_CHANNEL_COUNTS: dict[str, int] = {
     "ac": 1,
     "bell": 1,
     "fan": 1,
-    "scene_selector": 4,
     "switch": 4,
     "20Aswitch": 2,
     "30Aswitch": 1,
@@ -164,8 +212,7 @@ def expand_device_channels(device_id: str, device_type: str | None) -> list[str]
     ButtonID in common/packet.h is 0-indexed (0000..0003):
       - switch (4): a0764e8cf038fe1b0003 -> 0000, 0001, 0002, 0003
       - 20Aswitch (2): a0764e8cf038fe1b0001 -> 0000, 0001
-      - scene_selector (4): a0764e8cf038fe1b00ff -> 0000, 0001, 0002, 0003
-      - 30Aswitch / fan / ac / bell / undefined (1): [device_id]
+      - 30Aswitch / fan / ac / bell / scene_selector / undefined (1): [device_id]
     """
     dev_id = str(device_id).strip()
     count = get_device_channel_count(device_type)

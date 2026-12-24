@@ -121,10 +121,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: VibeGatewayConfigEntry) 
                 mqtt_port,
             )
 
-    # Register hub device before forwarding platforms so via_device links resolve cleanly
+    # Register hub device before forwarding platforms so via_device_id links resolve cleanly
     dev_reg = dr.async_get(hass)
     gw_info = coordinator.data.get("gateway", {})
-    dev_reg.async_get_or_create(
+    hub_device = dev_reg.async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={(DOMAIN, coordinator.gateway_id)},
         name=f"VibeGateway ({coordinator.gateway_id[-6:]})",
@@ -133,6 +133,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: VibeGatewayConfigEntry) 
         sw_version=gw_info.get("gateway_version") or None,
         hw_version=gw_info.get("gateway_wifi_version") or None,
     )
+    coordinator.hub_device_id = hub_device.id
 
     entry.runtime_data = coordinator
     await async_setup_services(hass)

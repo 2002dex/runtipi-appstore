@@ -1,7 +1,7 @@
 version: '3'
 services:
   homeassistant:
-    image: ghcr.io/home-assistant/home-assistant:2026.12.2
+    image: ghcr.io/home-assistant/home-assistant:2026.12.3
     container_name: homeassistant
     environment:
       - TZ=${TZ}
@@ -11,6 +11,7 @@ services:
     volumes:
       - /etc/localtime:/etc/localtime:ro
       - ${APP_DATA_DIR}/data/config:/config
+      - ${ROOT_FOLDER_DIR}/apps/${APP_STORE_ID}/homeassistant-1/custom_components/vibegateway:/config/custom_components/vibegateway:ro
     networks:
       - tipi_main_network
     labels:

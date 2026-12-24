@@ -21,7 +21,12 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from . import VibeGatewayConfigEntry
 from .const import DOMAIN, MANUFACTURER
 from .coordinator import VibeGatewayCoordinator
-from .entity import VibeGatewayEntity, device_device_info, hub_device_info
+from .entity import (
+    VibeGatewayEntity,
+    device_device_info,
+    hub_device_info,
+    hub_via_device_kwargs,
+)
 
 
 async def async_setup_entry(
@@ -315,11 +320,11 @@ class VibeGatewayRssiSensor(VibeGatewayEntity, SensorEntity):
         room_id = self._row.get("room_id")
         return DeviceInfo(
             identifiers={(DOMAIN, f"rssi_{self._addr}")},
-            via_device=(DOMAIN, self._gateway_id),
             name=f"Node RSSI ({self._addr[-6:]})",
             manufacturer=MANUFACTURER,
             model="Mesh Node" + (" (Relay)" if self._row.get("is_relay") else ""),
             suggested_area=self.coordinator.get_room_name(room_id) or None,
+            **hub_via_device_kwargs(self.coordinator),
         )
 
     @property

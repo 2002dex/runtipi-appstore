@@ -191,7 +191,34 @@
           "device_rename": "Rename device",
           "device_freeze": "Freeze / unfreeze device",
           "device_transfer": "Move device to another room",
+          "scene_selector_configure": "Configure Scene Selector (A/B/C/D)",
           "device_delete": "Delete device"
+        }
+      },
+      "scene_selector_configure": {
+        "title": "Configure Scene Selector",
+        "description": "Select a 4-button Scene Selector to assign scenes to its colored buttons (🔴 A Red, 🔵 B Blue, 🟢 C Green, 🟡 D Yellow).",
+        "data": {
+          "remote_id": "Scene Selector device"
+        }
+      },
+      "scene_selector_empty": {
+        "title": "No Scenes Available Yet",
+        "description": "This Scene Selector has 4 colored buttons (🔴 A Red, 🔵 B Blue, 🟢 C Green, 🟡 D Yellow), but no scenes have been created yet. Create a scene now to assign it, or finish and assign later.",
+        "menu_options": {
+          "scene_selector_create_scene": "Create a scene now",
+          "scene_selector_finish": "Finish without assigning scenes"
+        }
+      },
+      "scene_selector_assign": {
+        "title": "Assign Scenes — {device_name}",
+        "description": "Device ID: {device_id}. Assign a scene to each physical button (matches local touch: A=Red, B=Blue, C=Green, D=Yellow).",
+        "data": {
+          "scene_a": "🔴 Button A (Red)",
+          "scene_b": "🔵 Button B (Blue)",
+          "scene_c": "🟢 Button C (Green)",
+          "scene_d": "🟡 Button D (Yellow)",
+          "create_scene_first": "Create a new scene first (returns here after saving)"
         }
       },
       "device_rename": {
@@ -224,7 +251,8 @@
       "scenes_menu": {
         "title": "Scene Management",
         "menu_options": {
-          "scene_create": "Create scene from room state",
+          "scene_create": "Create scene",
+          "scene_edit": "Edit scene",
           "scene_activate": "Activate scene",
           "scene_rename": "Rename scene",
           "scene_delete": "Delete scene"
@@ -232,11 +260,30 @@
       },
       "scene_create": {
         "title": "Create Scene",
-        "description": "Captures the current state of all devices in the selected room.",
+        "description": "Choose a room (select Home to include devices from all rooms) and enter a scene name. You will pick devices and ON/OFF states next.",
         "data": {
           "room_id": "Room",
           "scene_name": "Scene name"
         }
+      },
+      "scene_edit": {
+        "title": "Edit Scene",
+        "description": "Select an existing scene to rename it, choose which devices are included, and change their ON/OFF states.",
+        "data": {
+          "scene_id": "Scene"
+        }
+      },
+      "scene_devices": {
+        "title": "{mode} Scene — Select Devices ({room_name})",
+        "description": "Check the devices to include in this scene. Next step sets the desired ON/OFF state for each checked device.",
+        "data": {
+          "scene_name": "Scene name",
+          "selected_devices": "Included devices"
+        }
+      },
+      "scene_states": {
+        "title": "Set Device States — {scene_name}",
+        "description": "Toggle the desired ON/OFF state for each of the {count} selected device(s), then submit to save the scene."
       },
       "scene_activate": {
         "title": "Activate Scene",
@@ -384,13 +431,17 @@
       "api_error": "VibeGateway returned an error. Check Home Assistant logs for details.",
       "mqtt_host_required": "Enter an MQTT broker host or disable MQTT.",
       "mqtt_cannot_connect": "Cannot reach the MQTT broker at that host and port.",
-      "no_scanned_devices": "No scanned device selected."
+      "no_scanned_devices": "No scanned device selected.",
+      "scene_name_required": "Enter a scene name.",
+      "no_devices_in_room": "No controllable devices found in the selected room.",
+      "no_devices_selected": "Select at least one device to include in the scene."
     },
     "abort": {
       "api_error": "VibeGateway returned an error.",
       "no_rooms": "No eligible rooms exist on the gateway.",
       "no_devices": "No devices exist on the gateway.",
       "no_scenes": "No scenes exist on the gateway.",
+      "no_scene_selectors": "No Scene Selector devices are paired on the gateway.",
       "no_schedules": "No schedules exist on the gateway.",
       "no_reminders": "No reminders exist on the gateway.",
       "scan_cancelled": "Device scan cancelled.",

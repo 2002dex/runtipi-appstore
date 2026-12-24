@@ -24,10 +24,14 @@ from .const import (
     GAS_SENSOR_TYPES,
     INTENSITY_MAX,
     INTENSITY_UNCHANGED,
+    REMOTE_DEVICE_NONE,
     RGBW_DEVICE_TYPES,
+    SCENE_SELECTOR_BUTTONS,
+    SCENE_SELECTOR_TYPES,
     SWITCH_DEVICE_TYPES,
     build_default_channel_names,
     expand_device_channels,
+    is_home_room_id,
     is_valid_user_uuid,
 )
 from .mqtt_client import VibeGatewayMqttClient, VibeGatewayMqttError
@@ -258,9 +262,13 @@ def collect_valid_entity_unique_ids(
         valid.add(f"{prefix}rooms_{room_id}_scan")
 
     for dev_id, sensor in data.get("sensors", {}).items():
-        if str(sensor.get("device_type", "")).strip() in GAS_SENSOR_TYPES:
+        dtype = str(sensor.get("device_type", "")).strip()
+        if dtype in GAS_SENSOR_TYPES:
             valid.add(f"{prefix}sensors_{dev_id}_gas")
             valid.add(f"{prefix}sensors_{dev_id}_valve")
+        elif dtype in SCENE_SELECTOR_TYPES:
+            for btn in SCENE_SELECTOR_BUTTONS:
+                valid.add(f"{prefix}sensors_{dev_id}_{btn['key']}")
 
     for dev_id in data.get("motion_sensors", {}):
         valid.add(f"{prefix}sensors_{dev_id}_motion")
@@ -312,7 +320,8 @@ def collect_valid_device_identifiers(
         valid.add((DOMAIN, f"dev_{bell_id}"))
 
     for dev_id, sensor in data.get("sensors", {}).items():
-        if str(sensor.get("device_type", "")).strip() in GAS_SENSOR_TYPES:
+        dtype = str(sensor.get("device_type", "")).strip()
+        if dtype in GAS_SENSOR_TYPES or dtype in SCENE_SELECTOR_TYPES:
             valid.add((DOMAIN, f"dev_{dev_id}"))
 
     for wid in data.get("wifi_devices", {}):
@@ -358,6 +367,7 @@ class VibeGatewayCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.client = client
         self.entry_id = entry_id
         self.gateway_id = gateway_id
+        self.hub_device_id: str | None = None
         self.mqtt_client: VibeGatewayMqttClient | None = None
         self._scan_active = False
         self._scan_room_id: str | None = None
@@ -398,6 +408,27 @@ class VibeGatewayCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         updated["gateway_mqtt_online"] = online
         self.async_set_updated_data(updated)
 
+    def get_hub_device_id(self) -> str | None:
+        """Return the device registry ID of the VibeGateway hub device."""
+        if self.hub_device_id:
+            return self.hub_device_id
+        get_by_ident = getattr(dr, "async_get_device_id_by_identifier", None)
+        if callable(get_by_ident):
+            hub_id = get_by_ident(
+                self.hass,
+                (DOMAIN, self.gateway_id),
+                config_entry_id=self.entry_id,
+            )
+            if hub_id:
+                self.hub_device_id = hub_id
+            return hub_id
+        dev_reg = dr.async_get(self.hass)
+        device = dev_reg.async_get_device(identifiers={(DOMAIN, self.gateway_id)})
+        if device:
+            self.hub_device_id = device.id
+            return device.id
+        return None
+
     def _ensure_cli_user_id(self, users: Any) -> None:
         """Ensure client.cli_user_id is a valid 36-char UUID for C++ binaries."""
         resolved = pick_cli_user_uuid(users, preferred=self.client.cli_user_id)
@@ -413,7 +444,12 @@ class VibeGatewayCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                         self.client.user_id,
                         resolved,
                     )
-        elif not is_valid_user_uuid(self.client.cli_user_id) and not self._warned_no_cli_uuid:
+        elif (
+            isinstance(users, list)
+            and users
+            and not is_valid_user_uuid(self.client.cli_user_id)
+            and not self._warned_no_cli_uuid
+        ):
             self._warned_no_cli_uuid = True
             _LOGGER.warning(
                 "No 36-character UUID user found on gateway %s. Device control and scanning "
@@ -664,6 +700,114 @@ class VibeGatewayCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return str(scene_id or "")
         scene = self.data.get("scenes", {}).get(str(scene_id))
         return str(scene.get("scene_name", scene_id)) if scene else str(scene_id)
+
+    def get_remote_scene_id(self, remote_id: str, remote_key: str) -> str | None:
+        """Return the scene_id assigned to a scene_selector/remote button key."""
+        if not self.data:
+            return None
+        rows = self.data.get("remote_scenes", {}).get(str(remote_id), [])
+        for row in rows:
+            if isinstance(row, dict) and str(row.get("remote_key", "")) == remote_key:
+                sid = row.get("scene_id")
+                if sid and str(sid) != REMOTE_DEVICE_NONE:
+                    return str(sid)
+        return None
+
+    def get_room_devices(
+        self, room_id: str
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Return (devices, wifi_devices) belonging to room_id (or all rooms for Home)."""
+        if not self.data:
+            return [], []
+        include_all = is_home_room_id(room_id, self.gateway_id)
+        target = str(room_id)
+
+        devices = [
+            dev
+            for dev in self.data.get("devices", {}).values()
+            if include_all or str(dev.get("room_id", "")) == target
+        ]
+        wifi_devices = [
+            wdev
+            for wdev in self.data.get("wifi_devices", {}).values()
+            if include_all or str(wdev.get("room_id", "")) == target
+        ]
+
+        devices.sort(
+            key=lambda d: (
+                self.get_room_name(d.get("room_id")).lower(),
+                str(d.get("device_name", "")).lower(),
+                str(d.get("device_id", "")),
+            )
+        )
+        wifi_devices.sort(
+            key=lambda w: (
+                self.get_room_name(w.get("room_id")).lower(),
+                str(w.get("wifi_device_name", "")).lower(),
+                str(w.get("wifi_device_id", "")),
+            )
+        )
+        return devices, wifi_devices
+
+    async def async_create_scene_with_devices(
+        self,
+        room_id: str,
+        scene_name: str,
+        devices: list[dict[str, Any]],
+        *,
+        wifi_devices: list[dict[str, Any]] | None = None,
+        rgbw_devices: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Create a scene and immediately apply selected devices and target states.
+
+        POST /scene/save always snapshots every device in the room and does not
+        return the generated scene_id, so we refresh, locate the new scene_id, and
+        immediately call POST /scene/update to trim/update to the user's selection.
+        """
+        before_ids = set((self.data or {}).get("scenes", {}).keys())
+        await self.client.async_save_scene(room_id, scene_name)
+        await self.async_refresh()
+
+        scenes = (self.data or {}).get("scenes", {})
+        new_ids = [sid for sid in scenes if sid not in before_ids]
+        matched_id: str | None = None
+        for sid in new_ids:
+            sc = scenes[sid]
+            if (
+                str(sc.get("scene_name", "")).strip() == scene_name
+                and str(sc.get("room_id", "")) == str(room_id)
+            ):
+                matched_id = sid
+                break
+        if matched_id is None:
+            for sid in new_ids:
+                if str(scenes[sid].get("scene_name", "")).strip() == scene_name:
+                    matched_id = sid
+                    break
+        if matched_id is None:
+            raise VibeGatewayError(
+                f"Created scene '{scene_name}' could not be located after refresh"
+            )
+
+        res = await self.client.async_update_scene(
+            scene_id=matched_id,
+            room_id=room_id,
+            devices=devices,
+            scene_name=scene_name,
+            wifi_devices=wifi_devices or [],
+            rgbw_devices=rgbw_devices or [],
+        )
+        return {"scene_id": matched_id, **res}
+
+    async def async_set_scene_selector_key(
+        self, remote_id: str, remote_key: str, scene_id: str | None
+    ) -> dict[str, Any]:
+        """Assign or clear a scene on a scene_selector button (scene_a..scene_d)."""
+        return await self.client.async_add_remote_key(
+            remote_id,
+            remote_key,
+            scene_id=scene_id if scene_id else REMOTE_DEVICE_NONE,
+        )
 
     def _prune_deleted_entities(
         self, data: dict[str, Any], *, rssi_fetch_ok: bool = True

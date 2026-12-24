@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime
+import json
 import logging
 from typing import Any
 
 import voluptuous as vol
 
+from homeassistant import data_entry_flow
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
@@ -61,11 +63,17 @@ from .const import (
     INTENSITY_UNCHANGED,
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
+    REMOTE_DEVICE_NONE,
+    REMOTE_TYPES,
+    RGBW_DEVICE_TYPES,
+    SCENE_SELECTOR_BUTTONS,
+    SCENE_SELECTOR_TYPES,
     VALID_DEVICE_STATES,
     WIFI_DEVICE_TYPES,
     build_default_channel_names,
     default_ha_user_uuid,
     expand_device_channels,
+    is_home_room_id,
     is_valid_user_uuid,
 )
 from .coordinator import pick_cli_user_uuid
@@ -82,6 +90,33 @@ def _select_options(items: list[tuple[str, str]]) -> SelectSelector:
             mode=SelectSelectorMode.DROPDOWN,
         )
     )
+
+
+def _checkbox_options(items: list[tuple[str, str]]) -> SelectSelector:
+    return SelectSelector(
+        SelectSelectorConfig(
+            options=[SelectOptionDict(value=v, label=lbl) for v, lbl in items],
+            multiple=True,
+            mode=SelectSelectorMode.LIST,
+        )
+    )
+
+
+def _parse_wifi_attrs(raw: Any) -> dict[str, Any]:
+    if isinstance(raw, dict):
+        return dict(raw)
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                return parsed
+        except ValueError:
+            pass
+    return {}
+
+
+def _is_device_on(state: Any) -> bool:
+    return str(state or "off").strip().lower() in ("on", "open")
 
 
 class VibeGatewayConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -493,6 +528,15 @@ class VibeGatewayOptionsFlow(OptionsFlow):
         self._pending_scan_device: dict[str, Any] = {}
         self._pending_scan_base_name: str = ""
         self._pending_scan_channels: list[str] = []
+        # Scene create/edit wizard state
+        self._scene_edit_id: str | None = None
+        self._scene_room_id: str = ""
+        self._scene_name: str = ""
+        self._scene_selected_targets: list[str] = []
+        self._scene_room_sections: dict[str, list[str]] = {}
+        self._scene_state_fields: dict[str, str] = {}
+        # Scene selector onboarding/config return target
+        self._pending_scene_selector_id: str | None = None
 
     @property
     def _coordinator(self):
@@ -513,23 +557,84 @@ class VibeGatewayOptionsFlow(OptionsFlow):
             choices.append((room_id, str(name)))
         return choices
 
-    def _device_choices(self, *, include_wifi: bool = False) -> list[tuple[str, str]]:
+    def _device_choices(
+        self,
+        *,
+        include_wifi: bool = False,
+        include_sensors: bool = False,
+        include_remotes_only: bool = False,
+    ) -> list[tuple[str, str]]:
         data = self._coordinator.data or {}
         choices: list[tuple[str, str]] = []
-        for dev_id, dev in data.get("devices", {}).items():
-            name = dev.get("device_name") or dev_id
-            room = self._coordinator.get_room_name(dev.get("room_id"))
-            dtype = dev.get("device_type", "device")
-            label = f"{name} [{dtype}]" + (f" ({room})" if room else "")
-            choices.append((f"dev:{dev_id}" if include_wifi else dev_id, label))
-        if include_wifi:
-            for wid, dev in data.get("wifi_devices", {}).items():
-                name = dev.get("wifi_device_name") or wid
+        if not include_remotes_only:
+            for dev_id, dev in data.get("devices", {}).items():
+                name = dev.get("device_name") or dev_id
                 room = self._coordinator.get_room_name(dev.get("room_id"))
-                dtype = dev.get("wifi_device_type", "wifi")
-                label = f"{name} [wifi:{dtype}]" + (f" ({room})" if room else "")
-                choices.append((f"wifi:{wid}", label))
+                dtype = dev.get("device_type", "device")
+                label = f"{name} [{dtype}]" + (f" ({room})" if room else "")
+                choices.append(
+                    (f"dev:{dev_id}" if (include_wifi or include_sensors) else dev_id, label)
+                )
+            if include_wifi:
+                for wid, dev in data.get("wifi_devices", {}).items():
+                    name = dev.get("wifi_device_name") or wid
+                    room = self._coordinator.get_room_name(dev.get("room_id"))
+                    dtype = dev.get("wifi_device_type", "wifi")
+                    label = f"{name} [wifi:{dtype}]" + (f" ({room})" if room else "")
+                    choices.append((f"wifi:{wid}", label))
+        if include_sensors or include_remotes_only:
+            for sid, sdev in data.get("sensors", {}).items():
+                dtype = str(sdev.get("device_type", "sensor")).strip()
+                if include_remotes_only and dtype not in REMOTE_TYPES:
+                    continue
+                name = sdev.get("device_name") or sid
+                room = self._coordinator.get_room_name(sdev.get("room_id"))
+                label = f"{name} [{dtype}]" + (f" ({room})" if room else "")
+                prefix = "remote:" if dtype in REMOTE_TYPES else "sensor:"
+                choices.append((f"{prefix}{sid}", label))
         return choices
+
+    def _scene_selector_choices(self) -> list[tuple[str, str]]:
+        data = self._coordinator.data or {}
+        choices: list[tuple[str, str]] = []
+        for sid, sdev in data.get("sensors", {}).items():
+            if str(sdev.get("device_type", "")).strip() in SCENE_SELECTOR_TYPES:
+                name = sdev.get("device_name") or f"Scene Selector {sid[-4:]}"
+                room = self._coordinator.get_room_name(sdev.get("room_id"))
+                label = f"{name}" + (f" ({room})" if room else "")
+                choices.append((sid, label))
+        return choices
+
+    def _reset_scene_editor(self) -> None:
+        self._scene_edit_id = None
+        self._scene_room_id = ""
+        self._scene_name = ""
+        self._scene_selected_targets = []
+        self._scene_room_sections = {}
+        self._scene_state_fields = {}
+
+    def _get_scene_saved_maps(
+        self, scene_id: str | None
+    ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+        data = self._coordinator.data or {}
+        if not scene_id:
+            return {}, {}, {}
+        saved_dev = {
+            str(r["device_id"]): r
+            for r in data.get("scene_devices", {}).get(scene_id, [])
+            if isinstance(r, dict) and r.get("device_id")
+        }
+        saved_wifi = {
+            str(r["wifi_device_id"]): r
+            for r in data.get("scene_wifi", {}).get(scene_id, [])
+            if isinstance(r, dict) and r.get("wifi_device_id")
+        }
+        saved_rgbw = {
+            str(r["device_id"]): r
+            for r in data.get("scene_rgbw", {}).get(scene_id, [])
+            if isinstance(r, dict) and r.get("device_id")
+        }
+        return saved_dev, saved_wifi, saved_rgbw
 
     def _scene_choices(self) -> list[tuple[str, str]]:
         data = self._coordinator.data or {}
@@ -876,8 +981,11 @@ class VibeGatewayOptionsFlow(OptionsFlow):
 
         scanned_id = str(self._pending_scan_device.get("device_id", "")).strip()
         dtype = str(self._pending_scan_device.get("device_type", "")).strip()
-        channels = self._pending_scan_channels or expand_device_channels(
-            scanned_id, dtype
+        is_scene_selector = dtype in SCENE_SELECTOR_TYPES
+        channels = (
+            [scanned_id]
+            if is_scene_selector
+            else (self._pending_scan_channels or expand_device_channels(scanned_id, dtype))
         )
         defaults = build_default_channel_names(
             dtype, len(channels), self._pending_scan_base_name
@@ -893,6 +1001,20 @@ class VibeGatewayOptionsFlow(OptionsFlow):
                 for idx, ch_id in enumerate(channels)
             }
             try:
+                if is_scene_selector:
+                    await self._coordinator.async_add_device(
+                        device_id=scanned_id,
+                        device_name=names_by_id[scanned_id],
+                        action_type=1,
+                    )
+                    self._pending_scan_device = {}
+                    self._pending_scan_base_name = ""
+                    self._pending_scan_channels = []
+                    self._coordinator.set_scan_state(False)
+                    await self._coordinator.async_refresh()
+                    self._pending_scene_selector_id = scanned_id
+                    return await self.async_step_scene_selector_assign()
+
                 await self._coordinator.async_add_device_channels(
                     scanned_device_id=scanned_id,
                     device_type=dtype,
@@ -918,8 +1040,13 @@ class VibeGatewayOptionsFlow(OptionsFlow):
             )
             schema[vol.Optional(field_key, default=default_val)] = str
 
-        channel_list = "\n".join(
-            f"• Switch {idx + 1}: {ch_id}" for idx, ch_id in enumerate(channels)
+        channel_list = (
+            "• Single device (4 colored buttons: 🔴 A Red, 🔵 B Blue, 🟢 C Green, 🟡 D Yellow — "
+            f"configured in the next step): {scanned_id}"
+            if is_scene_selector
+            else "\n".join(
+                f"• Switch {idx + 1}: {ch_id}" for idx, ch_id in enumerate(channels)
+            )
         )
         return self.async_show_form(
             step_id="rf_scan_name",
@@ -1018,6 +1145,7 @@ class VibeGatewayOptionsFlow(OptionsFlow):
                 "device_rename",
                 "device_freeze",
                 "device_transfer",
+                "scene_selector_configure",
                 "device_delete",
             ],
         )
@@ -1025,17 +1153,20 @@ class VibeGatewayOptionsFlow(OptionsFlow):
     async def async_step_device_rename(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        choices = self._device_choices(include_wifi=True)
+        choices = self._device_choices(include_wifi=True, include_sensors=True)
         if not choices:
             return self.async_abort(reason="no_devices")
         errors: dict[str, str] = {}
         if user_input is not None:
             raw_id = user_input["target"]
-            entity_type, entity_id = (
-                ("wifi_device", raw_id[5:])
-                if raw_id.startswith("wifi:")
-                else ("device", raw_id[4:])
-            )
+            if raw_id.startswith("wifi:"):
+                entity_type, entity_id = "wifi_device", raw_id[5:]
+            elif raw_id.startswith("remote:"):
+                entity_type, entity_id = "remote", raw_id[7:]
+            elif raw_id.startswith("sensor:"):
+                entity_type, entity_id = "sensor", raw_id[7:]
+            else:
+                entity_type, entity_id = "device", raw_id[4:]
             try:
                 await self._client.async_rename_entity(
                     entity_type, entity_id, user_input["name"].strip()
@@ -1114,10 +1245,106 @@ class VibeGatewayOptionsFlow(OptionsFlow):
             errors=errors,
         )
 
+    async def async_step_scene_selector_configure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        choices = self._scene_selector_choices()
+        if not choices:
+            return self.async_abort(reason="no_scene_selectors")
+        if user_input is not None:
+            self._pending_scene_selector_id = user_input["remote_id"]
+            return await self.async_step_scene_selector_assign()
+        return self.async_show_form(
+            step_id="scene_selector_configure",
+            data_schema=vol.Schema(
+                {vol.Required("remote_id"): _select_options(choices)}
+            ),
+        )
+
+    async def async_step_scene_selector_empty(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return self.async_show_menu(
+            step_id="scene_selector_empty",
+            menu_options=[
+                "scene_selector_create_scene",
+                "scene_selector_finish",
+            ],
+        )
+
+    async def async_step_scene_selector_create_scene(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return await self.async_step_scene_create()
+
+    async def async_step_scene_selector_finish(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        self._pending_scene_selector_id = None
+        return await self._finish_and_reload()
+
+    async def async_step_scene_selector_assign(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        remote_id = self._pending_scene_selector_id
+        if not remote_id:
+            return await self.async_step_scene_selector_configure()
+
+        scene_choices = self._scene_choices()
+        if not scene_choices:
+            return await self.async_step_scene_selector_empty()
+
+        dropdown_choices = [(REMOTE_DEVICE_NONE, "None (unassigned)"), *scene_choices]
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if user_input.get("create_scene_first"):
+                return await self.async_step_scene_create()
+            try:
+                for btn in SCENE_SELECTOR_BUTTONS:
+                    key = btn["key"]
+                    chosen = str(user_input.get(key, REMOTE_DEVICE_NONE)).strip()
+                    await self._coordinator.async_set_scene_selector_key(
+                        remote_id,
+                        key,
+                        None if chosen == REMOTE_DEVICE_NONE else chosen,
+                    )
+                self._pending_scene_selector_id = None
+                return await self._finish_and_reload()
+            except VibeGatewayError as err:
+                _LOGGER.error("Configure scene_selector failed: %s", err)
+                errors["base"] = "api_error"
+
+        schema: dict[Any, Any] = {}
+        for btn in SCENE_SELECTOR_BUTTONS:
+            key = btn["key"]
+            current = (
+                self._coordinator.get_remote_scene_id(remote_id, key)
+                or REMOTE_DEVICE_NONE
+            )
+            schema[vol.Required(key, default=current)] = _select_options(
+                dropdown_choices
+            )
+        schema[vol.Optional("create_scene_first", default=False)] = bool
+
+        sensor = (self._coordinator.data or {}).get("sensors", {}).get(remote_id, {})
+        selector_name = str(sensor.get("device_name") or remote_id[-6:])
+        return self.async_show_form(
+            step_id="scene_selector_assign",
+            data_schema=vol.Schema(schema),
+            description_placeholders={
+                "device_name": selector_name,
+                "device_id": remote_id,
+            },
+            errors=errors,
+        )
+
     async def async_step_device_delete(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        choices = self._device_choices(include_wifi=True)
+        choices = self._device_choices(include_wifi=True, include_sensors=True)
+        # Filter out non-remote sensors since /remote/delete handles remotes/scene_selectors
+        # and /device/delete handles devices table rows.
+        choices = [c for c in choices if not c[0].startswith("sensor:")]
         if not choices:
             return self.async_abort(reason="no_devices")
         errors: dict[str, str] = {}
@@ -1126,6 +1353,8 @@ class VibeGatewayOptionsFlow(OptionsFlow):
             try:
                 if raw_id.startswith("wifi:"):
                     await self._client.async_delete_wifi_device(raw_id[5:])
+                elif raw_id.startswith("remote:"):
+                    await self._client.async_delete_remote(raw_id[7:])
                 else:
                     await self._client.async_delete_device(raw_id[4:])
                 return await self._finish_and_reload()
@@ -1151,6 +1380,7 @@ class VibeGatewayOptionsFlow(OptionsFlow):
             step_id="scenes_menu",
             menu_options=[
                 "scene_create",
+                "scene_edit",
                 "scene_activate",
                 "scene_rename",
                 "scene_delete",
@@ -1165,15 +1395,19 @@ class VibeGatewayOptionsFlow(OptionsFlow):
             return self.async_abort(reason="no_rooms")
         errors: dict[str, str] = {}
         if user_input is not None:
-            try:
-                await self._client.async_save_scene(
-                    room_id=user_input["room_id"],
-                    scene_name=user_input["scene_name"].strip(),
-                )
-                return await self._finish_and_reload()
-            except VibeGatewayError as err:
-                _LOGGER.error("Create scene failed: %s", err)
-                errors["base"] = "api_error"
+            room_id = user_input["room_id"]
+            scene_name = user_input["scene_name"].strip()
+            devs, wifi_devs = self._coordinator.get_room_devices(room_id)
+            if not scene_name:
+                errors["base"] = "scene_name_required"
+            elif not devs and not wifi_devs:
+                errors["base"] = "no_devices_in_room"
+            else:
+                self._reset_scene_editor()
+                self._scene_edit_id = None
+                self._scene_room_id = room_id
+                self._scene_name = scene_name
+                return await self.async_step_scene_devices()
         return self.async_show_form(
             step_id="scene_create",
             data_schema=vol.Schema(
@@ -1182,6 +1416,369 @@ class VibeGatewayOptionsFlow(OptionsFlow):
                     vol.Required("scene_name"): str,
                 }
             ),
+            errors=errors,
+        )
+
+    async def async_step_scene_edit(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        choices = self._scene_choices()
+        if not choices:
+            return self.async_abort(reason="no_scenes")
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            scene_id = user_input["scene_id"]
+            scene = (self._coordinator.data or {}).get("scenes", {}).get(scene_id, {})
+            room_id = str(scene.get("room_id", ""))
+            devs, wifi_devs = self._coordinator.get_room_devices(room_id)
+            if not devs and not wifi_devs:
+                errors["base"] = "no_devices_in_room"
+            else:
+                self._reset_scene_editor()
+                self._scene_edit_id = scene_id
+                self._scene_room_id = room_id
+                self._scene_name = str(scene.get("scene_name", "")).strip()
+                return await self.async_step_scene_devices()
+        return self.async_show_form(
+            step_id="scene_edit",
+            data_schema=vol.Schema(
+                {vol.Required("scene_id"): _select_options(choices)}
+            ),
+            errors=errors,
+        )
+
+    async def async_step_scene_devices(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if not self._scene_room_id:
+            return await self.async_step_scenes_menu()
+
+        room_id = self._scene_room_id
+        is_home = is_home_room_id(room_id, self._coordinator.gateway_id)
+        devices, wifi_devices = self._coordinator.get_room_devices(room_id)
+        saved_dev, saved_wifi, _ = self._get_scene_saved_maps(self._scene_edit_id)
+        errors: dict[str, str] = {}
+
+        # Group items by room_id
+        grouped: dict[str, list[tuple[str, str, bool]]] = {}
+        room_order: list[str] = []
+
+        def _append(item_room_id: str, target_key: str, label: str, default_checked: bool) -> None:
+            if item_room_id not in grouped:
+                grouped[item_room_id] = []
+                room_order.append(item_room_id)
+            grouped[item_room_id].append((target_key, label, default_checked))
+
+        for dev in devices:
+            did = str(dev["device_id"])
+            rid = str(dev.get("room_id", ""))
+            name = str(dev.get("device_name") or did[-6:])
+            dtype = str(dev.get("device_type") or "device")
+            live_on = _is_device_on(dev.get("device_state"))
+            live_txt = "ON" if live_on else "OFF"
+            if self._scene_edit_id and did in saved_dev:
+                saved_on = _is_device_on(saved_dev[did].get("device_state"))
+                saved_txt = "ON" if saved_on else "OFF"
+                state_lbl = (
+                    f"saved {saved_txt}"
+                    if saved_on == live_on
+                    else f"saved {saved_txt} (now {live_txt})"
+                )
+                checked = True
+            else:
+                state_lbl = f"currently {live_txt}"
+                checked = self._scene_edit_id is None
+            _append(rid, f"dev:{did}", f"{name} [{dtype}] — {state_lbl}", checked)
+
+        for wdev in wifi_devices:
+            wid = str(wdev["wifi_device_id"])
+            rid = str(wdev.get("room_id", ""))
+            name = str(wdev.get("wifi_device_name") or wid[-6:])
+            wtype = str(wdev.get("wifi_device_type") or "wifi")
+            live_attrs = _parse_wifi_attrs(wdev.get("wifi_device_attributes"))
+            live_on = _is_device_on(live_attrs.get("state"))
+            live_txt = "ON" if live_on else "OFF"
+            if self._scene_edit_id and wid in saved_wifi:
+                saved_attrs = _parse_wifi_attrs(
+                    saved_wifi[wid].get("wifi_device_attributes")
+                )
+                saved_on = _is_device_on(saved_attrs.get("state"))
+                saved_txt = "ON" if saved_on else "OFF"
+                state_lbl = (
+                    f"saved {saved_txt}"
+                    if saved_on == live_on
+                    else f"saved {saved_txt} (now {live_txt})"
+                )
+                checked = True
+            else:
+                state_lbl = f"currently {live_txt}"
+                checked = self._scene_edit_id is None
+            _append(rid, f"wifi:{wid}", f"{name} [wifi:{wtype}] — {state_lbl}", checked)
+
+        section_helper = getattr(data_entry_flow, "section", None)
+        use_sections = is_home and section_helper is not None and len(room_order) > 1
+
+        if user_input is not None:
+            new_name = str(user_input.get("scene_name", "")).strip()
+            selected: list[str] = []
+            if use_sections:
+                for sec_key in self._scene_room_sections:
+                    sec_data = user_input.get(sec_key)
+                    if isinstance(sec_data, dict):
+                        selected.extend(sec_data.get("selected_devices") or [])
+            else:
+                selected = list(user_input.get("selected_devices") or [])
+
+            if not new_name:
+                errors["base"] = "scene_name_required"
+            elif not selected:
+                errors["base"] = "no_devices_selected"
+            else:
+                self._scene_name = new_name
+                self._scene_selected_targets = selected
+                return await self.async_step_scene_states()
+
+        schema: dict[Any, Any] = {
+            vol.Required("scene_name", default=self._scene_name): str,
+        }
+        self._scene_room_sections = {}
+
+        if use_sections and section_helper is not None:
+            room_name_counts: dict[str, int] = {}
+            for rid in room_order:
+                rname = self._coordinator.get_room_name(rid) or f"Room {rid[-6:]}"
+                room_name_counts[rname] = room_name_counts.get(rname, 0) + 1
+            for rid in room_order:
+                rname = self._coordinator.get_room_name(rid) or f"Room {rid[-6:]}"
+                sec_key = (
+                    f"{rname} [{rid[-4:]}]"
+                    if room_name_counts[rname] > 1
+                    else rname
+                )
+                items = grouped[rid]
+                opts = [(k, lbl) for k, lbl, _ in items]
+                defaults = [k for k, _, ch in items if ch]
+                self._scene_room_sections[sec_key] = [k for k, _, _ in items]
+                schema[vol.Required(sec_key)] = section_helper(
+                    vol.Schema(
+                        {
+                            vol.Optional(
+                                "selected_devices", default=defaults
+                            ): _checkbox_options(opts)
+                        }
+                    ),
+                    {"collapsed": False},
+                )
+        else:
+            flat_opts: list[tuple[str, str]] = []
+            flat_defaults: list[str] = []
+            for rid in room_order:
+                rname = self._coordinator.get_room_name(rid) or f"Room {rid[-6:]}"
+                prefix = f"{rname} · " if is_home else ""
+                for k, lbl, ch in grouped[rid]:
+                    flat_opts.append((k, f"{prefix}{lbl}"))
+                    if ch:
+                        flat_defaults.append(k)
+            schema[vol.Optional("selected_devices", default=flat_defaults)] = (
+                _checkbox_options(flat_opts)
+            )
+
+        room_label = (
+            "Home (all rooms)"
+            if is_home
+            else (self._coordinator.get_room_name(room_id) or room_id)
+        )
+        return self.async_show_form(
+            step_id="scene_devices",
+            data_schema=vol.Schema(schema),
+            description_placeholders={
+                "room_name": room_label,
+                "mode": "Edit" if self._scene_edit_id else "Create",
+            },
+            errors=errors,
+        )
+
+    async def async_step_scene_states(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if not self._scene_room_id or not self._scene_selected_targets:
+            return await self.async_step_scenes_menu()
+
+        data = self._coordinator.data or {}
+        is_home = is_home_room_id(self._scene_room_id, self._coordinator.gateway_id)
+        saved_dev, saved_wifi, saved_rgbw = self._get_scene_saved_maps(
+            self._scene_edit_id
+        )
+        live_rgbw = data.get("rgbw", {})
+        errors: dict[str, str] = {}
+
+        # Build human-readable unique field labels mapped to target keys (dev:/wifi:)
+        selected_set = set(self._scene_selected_targets)
+        devices, wifi_devices = self._coordinator.get_room_devices(self._scene_room_id)
+        ordered_items: list[tuple[str, str, str, bool]] = []
+        raw_base_counts: dict[str, int] = {}
+
+        for dev in devices:
+            did = str(dev["device_id"])
+            tkey = f"dev:{did}"
+            if tkey not in selected_set:
+                continue
+            rname = self._coordinator.get_room_name(dev.get("room_id"))
+            name = str(dev.get("device_name") or did[-6:])
+            prefix = f"{rname} · " if (is_home and rname) else ""
+            if self._scene_edit_id and did in saved_dev:
+                default_on = _is_device_on(saved_dev[did].get("device_state"))
+            else:
+                default_on = _is_device_on(dev.get("device_state"))
+            base = f"{prefix}{name}"
+            raw_base_counts[base] = raw_base_counts.get(base, 0) + 1
+            ordered_items.append((tkey, did, base, default_on))
+
+        for wdev in wifi_devices:
+            wid = str(wdev["wifi_device_id"])
+            tkey = f"wifi:{wid}"
+            if tkey not in selected_set:
+                continue
+            rname = self._coordinator.get_room_name(wdev.get("room_id"))
+            name = str(wdev.get("wifi_device_name") or wid[-6:])
+            prefix = f"{rname} · " if (is_home and rname) else ""
+            if self._scene_edit_id and wid in saved_wifi:
+                attrs = _parse_wifi_attrs(saved_wifi[wid].get("wifi_device_attributes"))
+                default_on = _is_device_on(attrs.get("state"))
+            else:
+                attrs = _parse_wifi_attrs(wdev.get("wifi_device_attributes"))
+                default_on = _is_device_on(attrs.get("state"))
+            base = f"{prefix}{name}"
+            raw_base_counts[base] = raw_base_counts.get(base, 0) + 1
+            ordered_items.append((tkey, wid, base, default_on))
+
+        field_to_target: dict[str, str] = {}
+        schema: dict[Any, Any] = {}
+        for tkey, raw_id, base, default_on in ordered_items:
+            field_label = (
+                f"{base} [{raw_id[-4:]}]" if raw_base_counts[base] > 1 else base
+            )
+            field_to_target[field_label] = tkey
+            schema[vol.Required(field_label, default=default_on)] = bool
+
+        if user_input is not None:
+            dev_payload: list[dict[str, Any]] = []
+            wifi_payload: list[dict[str, Any]] = []
+            rgbw_payload: list[dict[str, Any]] = []
+
+            all_devs = data.get("devices", {})
+            all_wifi = data.get("wifi_devices", {})
+
+            for field_label, tkey in field_to_target.items():
+                desired_on = bool(user_input.get(field_label, False))
+                state_str = "on" if desired_on else "off"
+
+                if tkey.startswith("dev:"):
+                    did = tkey[4:]
+                    live = all_devs.get(did, {})
+                    saved = saved_dev.get(did, {})
+                    if desired_on:
+                        raw_int = saved.get("device_intensity")
+                        if raw_int in (None, "", 0, "0"):
+                            raw_int = live.get("device_intensity")
+                        try:
+                            intensity = int(raw_int) if raw_int not in (None, "") else INTENSITY_UNCHANGED
+                        except (TypeError, ValueError):
+                            intensity = INTENSITY_UNCHANGED
+                        if intensity <= 0:
+                            intensity = INTENSITY_UNCHANGED
+                    else:
+                        intensity = 0
+
+                    dev_payload.append(
+                        {
+                            "device_id": did,
+                            "device_state": state_str,
+                            "device_intensity": intensity,
+                        }
+                    )
+
+                    dtype = str(live.get("device_type", "")).strip()
+                    if dtype in RGBW_DEVICE_TYPES or did in live_rgbw or did in saved_rgbw:
+                        s_rgbw = saved_rgbw.get(did) or {}
+                        l_rgbw = live_rgbw.get(did) or {}
+                        rgbw_payload.append(
+                            {
+                                "device_id": did,
+                                "rgbw_mode": s_rgbw.get("rgbw_mode")
+                                or l_rgbw.get("rgbw_mode")
+                                or "static",
+                                "rgbw_speed": s_rgbw.get("rgbw_speed")
+                                or l_rgbw.get("rgbw_speed")
+                                or 1,
+                                "rgbw_red_intensity": s_rgbw.get(
+                                    "rgbw_red_intensity",
+                                    l_rgbw.get("red_intensity", 0),
+                                ),
+                                "rgbw_green_intensity": s_rgbw.get(
+                                    "rgbw_green_intensity",
+                                    l_rgbw.get("green_intensity", 0),
+                                ),
+                                "rgbw_blue_intensity": s_rgbw.get(
+                                    "rgbw_blue_intensity",
+                                    l_rgbw.get("blue_intensity", 0),
+                                ),
+                                "rgbw_white_intensity": s_rgbw.get(
+                                    "rgbw_white_intensity",
+                                    l_rgbw.get("white_intensity", 0),
+                                ),
+                            }
+                        )
+                elif tkey.startswith("wifi:"):
+                    wid = tkey[5:]
+                    base_attrs = _parse_wifi_attrs(
+                        saved_wifi[wid].get("wifi_device_attributes")
+                        if wid in saved_wifi
+                        else all_wifi.get(wid, {}).get("wifi_device_attributes")
+                    )
+                    base_attrs["state"] = state_str
+                    wifi_payload.append(
+                        {
+                            "wifi_device_id": wid,
+                            # Scene_model::update_scene expects a JSON string here
+                            "wifi_device_attributes": json.dumps(base_attrs),
+                        }
+                    )
+
+            try:
+                if self._scene_edit_id:
+                    await self._client.async_update_scene(
+                        scene_id=self._scene_edit_id,
+                        room_id=self._scene_room_id,
+                        devices=dev_payload,
+                        scene_name=self._scene_name,
+                        wifi_devices=wifi_payload,
+                        rgbw_devices=rgbw_payload,
+                    )
+                else:
+                    await self._coordinator.async_create_scene_with_devices(
+                        room_id=self._scene_room_id,
+                        scene_name=self._scene_name,
+                        devices=dev_payload,
+                        wifi_devices=wifi_payload,
+                        rgbw_devices=rgbw_payload,
+                    )
+                self._reset_scene_editor()
+                if self._pending_scene_selector_id:
+                    await self._coordinator.async_refresh()
+                    return await self.async_step_scene_selector_assign()
+                return await self._finish_and_reload()
+            except VibeGatewayError as err:
+                _LOGGER.error("Save scene failed: %s", err)
+                errors["base"] = "api_error"
+
+        return self.async_show_form(
+            step_id="scene_states",
+            data_schema=vol.Schema(schema),
+            description_placeholders={
+                "scene_name": self._scene_name,
+                "count": str(len(ordered_items)),
+            },
             errors=errors,
         )
 
