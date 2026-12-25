@@ -3,7 +3,7 @@
   "services": [
     {
       "name": "vibegateway",
-      "image": "dspworks/vibegateway:1.0.8",
+      "image": "dspworks/vibegateway:1.0.8-rf",
       "isMain": true,
       "internalPort": 80,
       "environment": [
